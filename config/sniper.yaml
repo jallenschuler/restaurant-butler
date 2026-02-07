@@ -13,6 +13,11 @@
 #
 #   ── Required ────────────────────────────────────────────────────────
 #
+#   ref               (string, optional)
+#       Restaurant ID from `catalogs/*.yaml` (recommended). When provided,
+#       `name` and `url` are pulled from the catalog automatically.
+#       Example: ref: "kase-x-noko"
+#
 #   name              (string)
 #       Human-readable restaurant name. Used in logs, notifications,
 #       and the local state database. Must match across runs so the
@@ -71,8 +76,7 @@
 # NOTE: Keep this example updated when new restaurant config fields are added.
 #
 # restaurants:
-#   - name: "EXAMPLE — Your Restaurant Name"
-#     url: "https://www.opentable.com/r/your-restaurant-city"
+#   - ref: "your-restaurant-id"   # from catalogs/<city>.yaml
 #     advance_days: 42
 #     time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
 #     day_preferences: ["thursday", "friday", "saturday"]
@@ -84,8 +88,7 @@
 #     requires_credit_card: true
 
 restaurants:
-  - name: "Kase x Noko"
-    url: "https://www.opentable.com/r/kase-x-noko-nashville"
+  - ref: "kase-x-noko"
     advance_days: 42
     time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
     day_preferences: ["thursday", "friday", "saturday"]

@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY src/ src/
 COPY tests/ tests/
 COPY config/ config/
+COPY catalogs/ catalogs/
 
 # Create directories for runtime data (volumes mount over these)
 RUN mkdir -p data logs quests/completed quests/expired

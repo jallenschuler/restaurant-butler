@@ -14,6 +14,8 @@ from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
 
+from .catalogs import load_catalogs, merge_restaurant_ref
+
 
 def _normalize_time(t: str) -> str:
     """Convert a time string to 24-hour HH:MM format.
@@ -236,9 +238,13 @@ def load_config(
     blackouts = BlackoutConfig.from_raw(raw_global.get("blackouts", []))
 
     # Parse restaurants (sniper.yaml)
+    catalogs = load_catalogs()
     restaurants = []
     for r in raw_sniper.get("restaurants", []):
-        restaurants.append(RestaurantConfig(**r))
+        if not isinstance(r, dict):
+            raise ValueError(f"Restaurant entry must be a mapping, got: {r!r}")
+        expanded = merge_restaurant_ref(r, catalogs)
+        restaurants.append(RestaurantConfig(**expanded))
 
     # Parse email config from YAML (global.yaml), then override with env vars
     email_raw = raw_global.get("notifications", {}).get("email", {})

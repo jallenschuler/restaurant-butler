@@ -1,0 +1,35 @@
+# Nashville restaurant catalog
+#
+# This file is a *human-maintained* list of restaurants you like.
+# It is not executed directly by the daemon.
+#
+# Other configs can reference entries in this catalog via:
+#
+#   ref: rolf-and-daughters
+#
+# See also: `quests/README.md` (quest YAML) and `config/sniper.yaml` (snipe mode).
+
+city: "Nashville"
+
+restaurants:
+  - id: "noko"
+    name: "Noko"
+    url: "https://www.opentable.com/r/noko-nashville"
+
+  - id: "kase-x-noko"
+    name: "Kase x Noko"
+    url: "https://www.opentable.com/r/kase-x-noko-nashville"
+
+  - id: "rolf-and-daughters"
+    name: "Rolf & Daughters"
+    url: "https://www.opentable.com/r/rolf-and-daughters-nashville"
+    default_seating_preference: "Bar Seating"
+
+  - id: "the-optimist"
+    name: "The Optimist"
+    url: "https://www.opentable.com/r/the-optimist-nashville"
+
+  - id: "urban-grub"
+    name: "Urban Grub"
+    url: "https://www.opentable.com/r/urban-grub-nashville"
+

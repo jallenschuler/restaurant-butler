@@ -51,6 +51,7 @@ OpenTable is passwordless and sends one-time codes by email. The bot reads those
 4. **Configure restaurants / quests**
 
 - Edit `config/sniper.yaml` (snipe restaurants) and `config/global.yaml` (global settings)
+- (Optional) Maintain restaurant catalogs under `catalogs/<city>.yaml` and reference them via `ref:` in quests/snipes to avoid copy/pasting URLs.
 - Or add quests under `quests/` (see examples in the config file, or run the quest CLI).
   - `quests/example-quest.yaml` is a **template** and is **ignored by the daemon** — copy it to a new filename for a real quest.
 

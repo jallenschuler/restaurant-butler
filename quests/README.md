@@ -26,9 +26,16 @@ All fields below are supported by the current implementation in `src/quest.py`.
 - **`description`** *(string, required)*: Human-readable description shown in logs and notifications.
 - **`party_size`** *(int, optional; default `2`)*: Number of guests.
 - **`restaurants`** *(list, required)*: Preference-ordered list of restaurants to try.
-  - **`name`** *(string, required)*: Display name.
-  - **`url`** *(string, required)*: Full OpenTable restaurant page URL.
-  - **`seating_preference`** *(string, optional)*: e.g. `"Bar Seating"`, `"Patio"`. Matched case-insensitively; falls back to first available seating option.
+  - You can specify each restaurant in **one of two ways**:
+    - **Catalog reference (recommended)**:
+      - **`ref`** *(string, required)*: Restaurant ID from `catalogs/*.yaml`, e.g. `ref: rolf-and-daughters`
+      - **`seating_preference`** *(string, optional)*: override the catalog default
+    - **Explicit fields**:
+      - **`name`** *(string, required)*: Display name.
+      - **`url`** *(string, required)*: Full OpenTable restaurant page URL.
+      - **`seating_preference`** *(string, optional)*: e.g. `"Bar Seating"`, `"Patio"`.
+
+  Catalog references let you maintain URLs in one place (see `catalogs/nashville.yaml`).
 - **`dates`** *(list, required)*: Target dates to search. Supports:
   - **Single ISO date**: `YYYY-MM-DD`
   - **Inclusive range (mapping)**: `{start: YYYY-MM-DD, end: YYYY-MM-DD}`
@@ -46,6 +53,19 @@ All fields below are supported by the current implementation in `src/quest.py`.
 See the “FULL EXAMPLE” block at the top of:
 
 - `quests/example-quest.yaml`
+
+## Restaurant catalogs (optional, recommended)
+
+Catalog files live under `catalogs/<city>.yaml` and provide stable IDs so your
+quests/snipes can reference restaurants without copy/pasting URLs.
+
+Example:
+
+```yaml
+restaurants:
+  - ref: "rolf-and-daughters"
+    seating_preference: "Bar Seating"   # optional override
+```
 
 ## Quest CLI (optional helper)
 

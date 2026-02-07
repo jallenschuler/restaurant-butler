@@ -24,6 +24,7 @@ from typing import Optional
 import yaml
 
 from .config import _normalize_time
+from .catalogs import load_catalogs, merge_restaurant_ref
 
 logger = logging.getLogger(__name__)
 
@@ -185,14 +186,19 @@ def load_quest_from_file(path: Path) -> Quest:
 
     quest_id = path.stem
 
-    restaurants = [
-        QuestRestaurant(
-            name=r["name"],
-            url=r["url"],
-            seating_preference=r.get("seating_preference", ""),
+    catalogs = load_catalogs()
+    restaurants: list[QuestRestaurant] = []
+    for r in raw.get("restaurants", []) or []:
+        if not isinstance(r, dict):
+            raise ValueError(f"Quest restaurant entry must be a mapping, got: {r!r}")
+        expanded = merge_restaurant_ref(r, catalogs)
+        restaurants.append(
+            QuestRestaurant(
+                name=expanded["name"],
+                url=expanded["url"],
+                seating_preference=expanded.get("seating_preference", ""),
+            )
         )
-        for r in raw.get("restaurants", [])
-    ]
 
     dates = _parse_dates(raw.get("dates", []))
     start, end = _parse_time_range(raw.get("time_range", ["5:00 PM", "9:00 PM"]))

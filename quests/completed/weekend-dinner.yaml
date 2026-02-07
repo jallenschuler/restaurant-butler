@@ -1,8 +1,7 @@
 description: "Friday or Saturday dinner at a top Nashville spot"
 party_size: 2
 restaurants:
-  - name: "Rolf & Daughters"
-    url: "https://www.opentable.com/r/rolf-and-daughters-nashville"
+  - ref: "rolf-and-daughters"
     seating_preference: "Bar Seating"
 dates:
   - 2026-03-20

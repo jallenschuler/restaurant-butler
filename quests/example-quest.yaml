@@ -11,11 +11,9 @@
 #
 # # Restaurants are checked in preference order (first = most preferred).
 # restaurants:
-#   - name: "Rolf & Daughters"
-#     url: "https://www.opentable.com/r/rolf-and-daughters-nashville"
-#     seating_preference: "Bar Seating"  # optional
-#   - name: "Urban Grub"
-#     url: "https://www.opentable.com/r/urban-grub-nashville"
+#   - ref: "rolf-and-daughters"
+#     seating_preference: "Bar Seating"  # optional (overrides catalog default)
+#   - ref: "urban-grub"
 #     seating_preference: "Patio"  # optional
 #
 # # Dates can be individual ISO dates and/or inclusive ranges (expanded automatically).
@@ -44,11 +42,9 @@ party_size: 2
 
 # Restaurants are checked in preference order.
 restaurants:
-  - name: "Rolf & Daughters"
-    url: "https://www.opentable.com/r/rolf-and-daughters-nashville"
-    seating_preference: "Bar Seating"  # optional
-  - name: "Urban Grub"
-    url: "https://www.opentable.com/r/urban-grub-nashville"
+  - ref: "rolf-and-daughters"
+    seating_preference: "Bar Seating"  # optional (overrides catalog default)
+  - ref: "urban-grub"
 
 # Dates can be explicit ISO dates OR inclusive date ranges (expanded automatically).
 #
@@ -72,11 +68,9 @@ dates:
 # Inclusive time window; the bot searches 15-minute slots within this range.
 time_range: ["5:00 PM", "8:00 PM"]
 
-# How often to re-check availability.
-poll_interval_minutes: 15
+poll_interval_minutes: 15 # How often to re-check availability.
 
-# Optional: stop searching after this date.
-expires: 2026-03-21
+expires: 2026-03-21 # Optional: stop searching after this date.
 
 # Whether to send notifications for quest events.
 notify: true
