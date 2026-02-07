@@ -84,7 +84,7 @@ class EmailNotifier:
             {conf_line}
             <hr>
             <p style="color: #888; font-size: 12px;">
-                Booked automatically by Restaurant Booker.
+                Booked automatically by Restaurant butler.
             </p>
         </div>
         """
@@ -119,7 +119,7 @@ class EmailNotifier:
             <p><strong>Reason:</strong> {reason}</p>
             <hr>
             <p style="color: #888; font-size: 12px;">
-                Restaurant Booker will try again on the next eligible night.
+                Restaurant butler will try again on the next eligible night.
             </p>
         </div>
         """
@@ -151,7 +151,7 @@ class EmailNotifier:
             <p><strong>Reason:</strong> {reason}</p>
             <hr>
             <p style="color: #888; font-size: 12px;">
-                Restaurant Booker — no action taken.
+                Restaurant butler — no action taken.
             </p>
         </div>
         """
@@ -199,7 +199,7 @@ class EmailNotifier:
             <hr>
             <p style="color: #888; font-size: 12px;">
                 Quest "{quest_id}" has been completed and archived.
-                Booked automatically by Restaurant Booker.
+                Booked automatically by Restaurant butler.
             </p>
         </div>
         """

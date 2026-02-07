@@ -1,4 +1,4 @@
-"""Main entry point and orchestration for the restaurant booker.
+"""Main entry point and orchestration for the restaurant butler.
 
 Default mode is **daemon** — the process runs indefinitely, sleeping between
 jobs and waking at the right moment to attempt bookings.  One-shot modes
@@ -35,7 +35,7 @@ from .scheduler import (
 )
 from .state import StateDB
 
-logger = logging.getLogger("restaurant_booker")
+logger = logging.getLogger("restaurant_butler")
 
 # ── Graceful shutdown ─────────────────────────────────────────────────
 
@@ -89,7 +89,7 @@ def setup_logging(log_dir: Path, verbose: bool = False) -> None:
     console.setLevel(level)
     console.setFormatter(formatter)
 
-    log_file = log_dir / f"booker-{date.today().isoformat()}.log"
+    log_file = log_dir / f"butler-{date.today().isoformat()}.log"
     file_handler = logging.FileHandler(str(log_file))
     file_handler.setLevel(logging.DEBUG)
     file_handler.setFormatter(formatter)
@@ -186,7 +186,7 @@ async def run_check(config: AppConfig) -> None:
     """Check mode: report current reservations, eligibility, and schedule."""
     browser = BrowserManager(headless=not config.headed)
     session_path = str(config.session_dir / "opentable_state.json")
-    db = StateDB(config.data_dir / "booker.db")
+    db = StateDB(config.data_dir / "butler.db")
     db.connect()
 
     try:
@@ -549,7 +549,7 @@ async def _handle_expired_quests(
 
 
 async def run_daemon(config: AppConfig) -> None:
-    """Run the booker as a long-lived daemon.
+    """Run the butler as a long-lived daemon.
 
     The daemon:
     1. Plans upcoming jobs across all restaurants.
@@ -559,7 +559,7 @@ async def run_daemon(config: AppConfig) -> None:
     5. Loops forever.
     """
     logger.info("═" * 60)
-    logger.info("  Restaurant Booker — Daemon Mode")
+    logger.info("  Restaurant butler — Daemon Mode")
     logger.info("═" * 60)
     logger.info(
         "Monitoring %d restaurant(s): %s",
@@ -578,7 +578,7 @@ async def run_daemon(config: AppConfig) -> None:
 
     browser: Optional[BrowserManager] = None
     session_path = str(config.session_dir / "opentable_state.json")
-    db = StateDB(config.data_dir / "booker.db")
+    db = StateDB(config.data_dir / "butler.db")
     db.connect()
     notifier = EmailNotifier(config.email)
 
@@ -784,7 +784,7 @@ async def run_once(config: AppConfig) -> None:
     """Execute a single booking cycle and exit (like the old run_book)."""
     browser = BrowserManager(headless=not config.headed)
     session_path = str(config.session_dir / "opentable_state.json")
-    db = StateDB(config.data_dir / "booker.db")
+    db = StateDB(config.data_dir / "butler.db")
     db.connect()
     notifier = EmailNotifier(config.email)
 
@@ -829,7 +829,7 @@ async def run_once(config: AppConfig) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        prog="restaurant-booker",
+        prog="restaurant-butler",
         description="Automated OpenTable reservation booking daemon",
     )
     parser.add_argument(
@@ -906,16 +906,16 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _signal_handler)
 
     if args.check:
-        logger.info("Restaurant Booker — check mode")
+        logger.info("Restaurant butler — check mode")
         asyncio.run(run_check(config))
     elif args.once:
-        logger.info("Restaurant Booker — one-shot mode")
+        logger.info("Restaurant butler — one-shot mode")
         asyncio.run(run_once(config))
     else:
-        logger.info("Restaurant Booker — daemon mode (Ctrl+C or SIGTERM to stop)")
+        logger.info("Restaurant butler — daemon mode (Ctrl+C or SIGTERM to stop)")
         asyncio.run(run_daemon(config))
 
-    logger.info("Restaurant Booker finished")
+    logger.info("Restaurant butler finished")
 
 
 if __name__ == "__main__":

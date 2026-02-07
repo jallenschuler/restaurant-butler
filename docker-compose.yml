@@ -1,5 +1,5 @@
 services:
-  booker:
+  butler:
     build: .
     env_file: .env
     volumes:

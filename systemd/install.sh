@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Install / manage the restaurant-booker systemd user service.
+# Install / manage the restaurant-butler systemd user service.
 #
-# The booker runs as a long-lived daemon (not a timer-triggered job).
+# The butler runs as a long-lived daemon (not a timer-triggered job).
 # Docker Compose starts the container in the foreground and systemd
 # keeps it alive via Restart=on-failure.
 #
@@ -15,16 +15,16 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICE_FILE="$SCRIPT_DIR/restaurant-booker.service"
+SERVICE_FILE="$SCRIPT_DIR/restaurant-butler.service"
 SYSTEMD_DIR="$HOME/.config/systemd/user"
-SERVICE_NAME="restaurant-booker.service"
+SERVICE_NAME="restaurant-butler.service"
 
 # Ensure user systemd directory exists
 mkdir -p "$SYSTEMD_DIR"
 
 # ── Remove ────────────────────────────────────────────────────────────
 if [[ "${1:-}" == "--remove" ]]; then
-    echo "Stopping and removing restaurant-booker service..."
+    echo "Stopping and removing restaurant-butler service..."
     systemctl --user stop "$SERVICE_NAME" 2>/dev/null || true
     systemctl --user disable "$SERVICE_NAME" 2>/dev/null || true
     rm -f "$SYSTEMD_DIR/$SERVICE_NAME"
@@ -46,12 +46,12 @@ if [[ "${1:-}" == "--logs" ]]; then
 fi
 
 # ── Install / Update ─────────────────────────────────────────────────
-echo "Installing restaurant-booker systemd user service..."
+echo "Installing restaurant-butler systemd user service..."
 
 # Remove legacy timer if present
-systemctl --user stop restaurant-booker.timer 2>/dev/null || true
-systemctl --user disable restaurant-booker.timer 2>/dev/null || true
-rm -f "$SYSTEMD_DIR/restaurant-booker.timer"
+systemctl --user stop restaurant-butler.timer 2>/dev/null || true
+systemctl --user disable restaurant-butler.timer 2>/dev/null || true
+rm -f "$SYSTEMD_DIR/restaurant-butler.timer"
 
 # Copy the service unit
 cp "$SERVICE_FILE" "$SYSTEMD_DIR/"

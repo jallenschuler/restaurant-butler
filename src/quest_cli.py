@@ -3,7 +3,7 @@
 Usage (inside Docker container, via the main entrypoint)::
 
     # Add a quest
-    docker compose run --rm booker quest add \\
+    docker compose run --rm butler quest add \\
         --name weekend-dinner \\
         --desc "Friday or Saturday dinner" \\
         --restaurant "Rolf & Daughters" "https://www.opentable.com/r/rolf-and-daughters-nashville" \\
@@ -14,10 +14,10 @@ Usage (inside Docker container, via the main entrypoint)::
         --expires 2026-02-14
 
     # List all quests
-    docker compose run --rm booker quest list
+    docker compose run --rm butler quest list
 
     # Cancel a quest
-    docker compose run --rm booker quest cancel weekend-dinner
+    docker compose run --rm butler quest cancel weekend-dinner
 
 The quest YAML file is created in the ``quests/`` directory,
 which the running daemon monitors automatically.
@@ -142,7 +142,7 @@ def _parse_date(s: str) -> date:
 def quest_cli_main(argv: list[str] | None = None) -> None:
     """Entry point for the quest CLI, called from main.py."""
     parser = argparse.ArgumentParser(
-        prog="restaurant-booker quest",
+        prog="restaurant-butler quest",
         description="Manage one-off booking quests",
     )
     sub = parser.add_subparsers(dest="action")

@@ -1,6 +1,6 @@
 """Internal daemon scheduler — heartbeat, job planning, and precision timing.
 
-The booker runs as a **long-lived process**.  This module owns the main event
+The butler runs as a **long-lived process**.  This module owns the main event
 loop that decides *what* to do and *when*, sleeps between jobs, and dispatches
 work at the right moment.
 

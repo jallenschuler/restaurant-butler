@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_quest_checks_quest
 class StateDB:
     """Manages booking state and attempt history in SQLite."""
 
-    def __init__(self, db_path: str | Path = "data/booker.db") -> None:
+    def __init__(self, db_path: str | Path = "data/butler.db") -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn: Optional[sqlite3.Connection] = None
