@@ -32,6 +32,8 @@ from pathlib import Path
 
 import yaml
 
+from .quest import EXAMPLE_QUEST_STEM, is_ignored_quest_path
+
 QUESTS_DIR = Path("quests")
 
 
@@ -41,6 +43,13 @@ QUESTS_DIR = Path("quests")
 def quest_add(args: argparse.Namespace) -> None:
     """Create a new quest YAML file."""
     QUESTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    if args.name == EXAMPLE_QUEST_STEM:
+        print(
+            f"Error: '{EXAMPLE_QUEST_STEM}' is reserved for the example template "
+            f"({QUESTS_DIR}/{EXAMPLE_QUEST_STEM}.yaml) and is ignored by the daemon."
+        )
+        sys.exit(1)
 
     quest_data: dict = {
         "description": args.description or "",
@@ -84,6 +93,7 @@ def quest_list(args: argparse.Namespace) -> None:
         if not directory.exists():
             continue
         files = sorted(directory.glob("*.yaml")) + sorted(directory.glob("*.yml"))
+        files = [f for f in files if not is_ignored_quest_path(f)]
         if not files:
             continue
 
@@ -119,6 +129,13 @@ def quest_list(args: argparse.Namespace) -> None:
 
 def quest_cancel(args: argparse.Namespace) -> None:
     """Cancel (delete) a quest YAML file."""
+    if args.name == EXAMPLE_QUEST_STEM:
+        print(
+            f"Error: '{EXAMPLE_QUEST_STEM}' is the example template and is ignored by the daemon. "
+            "Refusing to delete it."
+        )
+        sys.exit(1)
+
     path = QUESTS_DIR / f"{args.name}.yaml"
     if not path.exists():
         path = QUESTS_DIR / f"{args.name}.yml"

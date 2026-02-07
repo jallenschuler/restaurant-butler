@@ -334,6 +334,16 @@ async def _execute_booking_job(
     logger.info("  Time prefs : %s", rest.time_preferences)
     logger.info("  Dry run    : %s", config.dry_run)
 
+    # ── Global blackout override ──────────────────────────────────
+    if config.blackouts.is_blackout(target):
+        reason = f"Target date {target.isoformat()} is blacked out by config"
+        logger.info("SKIPPING job — %s", reason)
+        notifier.notify_skipped(rest.name, target, reason)
+        db.record_attempt(rest.name, target, "skipped", error_message=reason)
+        elapsed = _time.monotonic() - job_start
+        logger.info("Job completed (skipped) in %.1f s", elapsed)
+        return
+
     # ── Sync reservations from OT ─────────────────────────────────
     logger.info("Phase 1/5: Syncing reservations from OpenTable")
     await sync_reservations_with_db(page, db, rest)
@@ -435,14 +445,26 @@ async def _execute_quest_poll(
     logger.info("━" * 60)
     logger.info("QUEST POLL: %s — %r", quest.id, quest.description)
     logger.info("  Restaurants: %s", ", ".join(r.name for r in quest.restaurants))
-    logger.info("  Active dates: %s", [d.isoformat() for d in quest.active_dates()])
+    raw_dates = quest.active_dates()
+    effective_dates = (
+        [d for d in raw_dates if not config.blackouts.is_blackout(d)]
+        if config.blackouts
+        else raw_dates
+    )
+    logger.info("  Active dates: %s", [d.isoformat() for d in effective_dates])
     logger.info("  Time range: %s–%s", quest.time_range_start, quest.time_range_end)
     logger.info("  Party size: %d | Notify: %s", quest.party_size, quest.notify)
 
     total_checks = db.get_quest_check_count(quest.id)
     logger.info("  Previous checks: %d", total_checks)
 
-    result = await scan_and_book_quest(page, quest, dry_run=config.dry_run, credentials=config.credentials)
+    result = await scan_and_book_quest(
+        page,
+        quest,
+        dry_run=config.dry_run,
+        credentials=config.credentials,
+        blackouts=config.blackouts,
+    )
 
     # Record each restaurant/date combo as a quest check
     if result.found and result.restaurant_name and result.booking_date:

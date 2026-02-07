@@ -18,7 +18,7 @@ from typing import Optional
 
 from playwright.async_api import Page
 
-from .config import OpenTableCredentials
+from .config import BlackoutConfig, OpenTableCredentials
 from .opentable.booking import (
     BookingResult,
     _build_search_url,
@@ -59,6 +59,7 @@ async def scan_and_book_quest(
     quest: Quest,
     dry_run: bool = False,
     credentials: Optional[OpenTableCredentials] = None,
+    blackouts: Optional[BlackoutConfig] = None,
 ) -> QuestScanResult:
     """Scan for availability across all quest restaurants/dates and book.
 
@@ -79,6 +80,8 @@ async def scan_and_book_quest(
     import time as _time
 
     active_dates = quest.active_dates()
+    if blackouts is not None:
+        active_dates = [d for d in active_dates if not blackouts.is_blackout(d)]
     time_prefs = quest.time_preferences()
     checks = 0
 
@@ -92,6 +95,17 @@ async def scan_and_book_quest(
     logger.info("  Party size: %d | Dry run: %s", quest.party_size, dry_run)
 
     if not active_dates:
+        if blackouts is not None:
+            logger.warning(
+                "Quest %s has no active dates after applying global blackouts",
+                quest.id,
+            )
+            return QuestScanResult(
+                found=False,
+                error="All active dates are blacked out by config",
+                checks_performed=0,
+            )
+
         logger.warning("Quest %s has no active dates remaining", quest.id)
         return QuestScanResult(found=False, error="No active dates remaining", checks_performed=0)
 

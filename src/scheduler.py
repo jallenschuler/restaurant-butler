@@ -159,6 +159,15 @@ def plan_jobs(
                 )
                 continue
 
+            if config.blackouts.is_blackout(target):
+                logger.info(
+                    "    Skip midnight %s → target %s (%s) — blacked out by config",
+                    candidate.strftime("%m-%d"),
+                    target,
+                    target.strftime("%A"),
+                )
+                continue
+
             wake = candidate - timedelta(seconds=PRE_WAKE_BUFFER)
 
             # Only include jobs that are still in the future

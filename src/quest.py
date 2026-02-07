@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import shutil
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -30,6 +30,19 @@ logger = logging.getLogger(__name__)
 QUESTS_DIR = Path("quests")
 COMPLETED_DIR = QUESTS_DIR / "completed"
 EXPIRED_DIR = QUESTS_DIR / "expired"
+
+# Reserved template quest file that should never be treated as a real quest.
+# This file is kept in-repo to help users format their own quests.
+EXAMPLE_QUEST_STEM = "example-quest"
+
+
+def is_ignored_quest_path(path: Path) -> bool:
+    """Return True if *path* is a quest YAML file we should ignore.
+
+    We intentionally ignore `quests/example-quest.yaml` because it's a
+    template/example file, not a real quest to execute.
+    """
+    return path.stem == EXAMPLE_QUEST_STEM
 
 
 # ── Data model ────────────────────────────────────────────────────────
@@ -106,18 +119,60 @@ def _parse_time_range(raw: list[str]) -> tuple[str, str]:
 
 
 def _parse_dates(raw: list) -> list[date]:
-    """Parse date entries — ISO strings or ``datetime.date`` objects."""
-    dates: list[date] = []
+    """Parse quest date entries and expand ranges.
+
+    Supported entries (repeatable):
+      - Single ISO date string (YYYY-MM-DD)
+      - ``datetime.date`` / ``datetime.datetime``
+      - Inclusive range as mapping: ``{start: YYYY-MM-DD, end: YYYY-MM-DD}``
+      - Inclusive range as 2-item list: ``[YYYY-MM-DD, YYYY-MM-DD]``
+    """
+
+    def _coerce_date(value: object) -> date:
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str):
+            return date.fromisoformat(value)
+        raise ValueError(f"Unsupported date entry: {value!r}")
+
+    out: set[date] = set()
+
     for entry in raw:
-        if isinstance(entry, datetime):
-            dates.append(entry.date())
-        elif isinstance(entry, date):
-            dates.append(entry)
-        elif isinstance(entry, str):
-            dates.append(date.fromisoformat(entry))
-        else:
-            raise ValueError(f"Unsupported date entry: {entry!r}")
-    return sorted(dates)
+        if isinstance(entry, (date, datetime, str)):
+            out.add(_coerce_date(entry))
+            continue
+
+        if isinstance(entry, dict):
+            if "start" not in entry or "end" not in entry:
+                raise ValueError(
+                    f"Date range mapping must include start/end, got: {entry!r}"
+                )
+            start = _coerce_date(entry["start"])
+            end = _coerce_date(entry["end"])
+            if start > end:
+                raise ValueError(f"Date range start > end: {start} > {end}")
+            cur = start
+            while cur <= end:
+                out.add(cur)
+                cur = cur + timedelta(days=1)
+            continue
+
+        if isinstance(entry, (list, tuple)) and len(entry) == 2:
+            start = _coerce_date(entry[0])
+            end = _coerce_date(entry[1])
+            if start > end:
+                raise ValueError(f"Date range start > end: {start} > {end}")
+            cur = start
+            while cur <= end:
+                out.add(cur)
+                cur = cur + timedelta(days=1)
+            continue
+
+        raise ValueError(f"Unsupported date entry: {entry!r}")
+
+    return sorted(out)
 
 
 # ── File loading ──────────────────────────────────────────────────────
@@ -194,6 +249,9 @@ def discover_quests(quests_dir: Path = QUESTS_DIR) -> list[Quest]:
     quests: list[Quest] = []
 
     for path in paths:
+        if is_ignored_quest_path(path):
+            logger.debug("Ignoring quest template file: %s", path)
+            continue
         try:
             quests.append(load_quest_from_file(path))
         except Exception:

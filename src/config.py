@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -61,7 +61,7 @@ class EmailConfig:
     enabled: bool = True
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 587
-    smtp_user: str = ""
+    SMTP_EMAIL: str = ""
     smtp_password: str = ""
     recipient: str = ""
 
@@ -69,10 +69,13 @@ class EmailConfig:
 @dataclass
 class OpenTableCredentials:
     email: str = ""
-    # IMAP credentials to read the OTP code (OpenTable is passwordless now)
+    # IMAP credentials to read the OTP code (OpenTable is passwordless now).
+    # In the recommended setup, OpenTable OTP emails are forwarded from
+    # OPENTABLE_EMAIL → SMTP_EMAIL, and the bot reads them from the SMTP_EMAIL
+    # inbox via IMAP using a Gmail app password.
     imap_host: str = "imap.gmail.com"
-    imap_user: str = ""  # defaults to OPENTABLE_EMAIL
-    imap_password: str = ""  # Gmail app password for IMAP access
+    imap_user: str = ""  # defaults to SMTP_EMAIL
+    imap_password: str = ""  # defaults to SMTP_PASSWORD (Gmail app password)
 
     # Phone number (used when OpenTable asks for one during booking)
     phone_number: str = ""
@@ -88,10 +91,91 @@ class OpenTableCredentials:
 
 
 @dataclass
+class BlackoutConfig:
+    """Global blackout dates/ranges where the butler must NOT book reservations.
+
+    Applies to *both* snipe mode and quest mode.
+    """
+
+    dates: set[date] = field(default_factory=set)
+    ranges: list[tuple[date, date]] = field(default_factory=list)  # inclusive
+
+    def is_blackout(self, d: date) -> bool:
+        if d in self.dates:
+            return True
+        for start, end in self.ranges:
+            if start <= d <= end:
+                return True
+        return False
+
+    @classmethod
+    def from_raw(cls, raw: object) -> "BlackoutConfig":
+        """Parse YAML `blackouts:` entries into a normalized config.
+
+        Supported forms (repeatable):
+          - Single ISO date: 2026-03-08
+          - Range as mapping: {start: 2026-03-08, end: 2026-03-14}
+          - Range as 2-item list: [2026-03-08, 2026-03-14]
+        """
+        if raw is None:
+            return cls()
+        if not isinstance(raw, list):
+            raise ValueError(
+                "blackouts must be a list (entries are ISO dates or {start,end} ranges)"
+            )
+
+        dates_out: set[date] = set()
+        ranges_out: list[tuple[date, date]] = []
+
+        def _coerce_date(value: object) -> date:
+            if isinstance(value, datetime):
+                return value.date()
+            if isinstance(value, date):
+                return value
+            if isinstance(value, str):
+                return date.fromisoformat(value)
+            raise ValueError(f"Unsupported blackout date value: {value!r}")
+
+        for entry in raw:
+            if isinstance(entry, (date, datetime, str)):
+                dates_out.add(_coerce_date(entry))
+                continue
+
+            if isinstance(entry, dict):
+                if "start" not in entry or "end" not in entry:
+                    raise ValueError(
+                        f"Blackout range mapping must include start/end, got: {entry!r}"
+                    )
+                start = _coerce_date(entry["start"])
+                end = _coerce_date(entry["end"])
+                if start > end:
+                    raise ValueError(f"Blackout range start > end: {start} > {end}")
+                ranges_out.append((start, end))
+                continue
+
+            if isinstance(entry, (list, tuple)) and len(entry) == 2:
+                start = _coerce_date(entry[0])
+                end = _coerce_date(entry[1])
+                if start > end:
+                    raise ValueError(f"Blackout range start > end: {start} > {end}")
+                ranges_out.append((start, end))
+                continue
+
+            raise ValueError(
+                "Unsupported blackouts entry. Use ISO date, {start,end}, or [start,end]. "
+                f"Got: {entry!r}"
+            )
+
+        ranges_out.sort(key=lambda r: (r[0], r[1]))
+        return cls(dates=dates_out, ranges=ranges_out)
+
+
+@dataclass
 class AppConfig:
     restaurants: list[RestaurantConfig] = field(default_factory=list)
     email: EmailConfig = field(default_factory=EmailConfig)
     credentials: OpenTableCredentials = field(default_factory=OpenTableCredentials)
+    blackouts: BlackoutConfig = field(default_factory=BlackoutConfig)
     data_dir: Path = Path("data")
     log_dir: Path = Path("logs")
     session_dir: Path = Path("data/sessions")
@@ -121,6 +205,9 @@ def load_config(
     with open(config_file) as f:
         raw = yaml.safe_load(f)
 
+    # Parse global blackouts
+    blackouts = BlackoutConfig.from_raw(raw.get("blackouts", []))
+
     # Parse restaurants
     restaurants = []
     for r in raw.get("restaurants", []):
@@ -132,7 +219,7 @@ def load_config(
         enabled=email_raw.get("enabled", True),
         smtp_host=email_raw.get("smtp_host", "smtp.gmail.com"),
         smtp_port=email_raw.get("smtp_port", 587),
-        smtp_user=os.getenv("SMTP_USER", email_raw.get("smtp_user", "")),
+        SMTP_EMAIL=os.getenv("SMTP_EMAIL", email_raw.get("SMTP_EMAIL", "")),
         smtp_password=os.getenv("SMTP_PASSWORD", email_raw.get("smtp_password", "")),
         recipient=os.getenv(
             "NOTIFICATION_EMAIL", email_raw.get("recipient", "")
@@ -145,14 +232,20 @@ def load_config(
     # IMAP is used to read OTP verification emails.  The user forwards
     # OpenTable emails from their OT account to the SMTP/notifications
     # Gmail account, so IMAP defaults to the SMTP credentials.
-    smtp_user = os.getenv("SMTP_USER", "")
+    smtp_email = os.getenv("SMTP_EMAIL", "")
     smtp_pass = os.getenv("SMTP_PASSWORD", "")
+
+    # Treat empty-string overrides as "unset" so placeholder env vars like
+    # IMAP_PASSWORD= don't accidentally disable the intended SMTP_* fallback.
+    imap_host = os.getenv("IMAP_HOST") or "imap.gmail.com"
+    imap_user = os.getenv("IMAP_USER") or smtp_email
+    imap_password = os.getenv("IMAP_PASSWORD") or smtp_pass
 
     credentials = OpenTableCredentials(
         email=ot_email,
-        imap_host=os.getenv("IMAP_HOST", "imap.gmail.com"),
-        imap_user=os.getenv("IMAP_USER", smtp_user),
-        imap_password=os.getenv("IMAP_PASSWORD", smtp_pass),
+        imap_host=imap_host,
+        imap_user=imap_user,
+        imap_password=imap_password,
         phone_number=os.getenv("PHONE_NUMBER", ""),
         cc_number=os.getenv("CC_NUMBER", ""),
         cc_exp_month=os.getenv("CC_EXP_MONTH", ""),
@@ -166,6 +259,7 @@ def load_config(
         restaurants=restaurants,
         email=email,
         credentials=credentials,
+        blackouts=blackouts,
     )
 
     # ── Log loaded configuration summary ──────────────────────────────
@@ -208,5 +302,13 @@ def load_config(
         "set" if credentials.cc_name else "NOT set",
         "set" if credentials.cc_zip else "NOT set",
     )
+    if blackouts.dates or blackouts.ranges:
+        logger.info(
+            "  Blackouts: %d date(s), %d range(s)",
+            len(blackouts.dates),
+            len(blackouts.ranges),
+        )
+    else:
+        logger.info("  Blackouts: none configured")
 
     return app

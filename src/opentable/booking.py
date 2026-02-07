@@ -814,23 +814,131 @@ async def _handle_seating_selection(
     count = await table_type_buttons.count()
 
     if count == 0:
-        # Fallback: look for the heading text
-        heading = page.locator('h3:has-text("Select a table type"), h2:has-text("Select a table type")')
-        if await heading.count() == 0:
+        # Fallback: look for known headings that indicate this step exists.
+        select_table_heading = page.locator(
+            'h3:has-text("Select a table type"), h2:has-text("Select a table type")'
+        )
+        # NOTE: Don't mix selector engines in a comma-separated CSS selector list
+        # (e.g. `h2:has-text(...) , text=/regex/`) — Playwright will treat the
+        # whole string as a CSS selector and fail to parse. Keep text-engine
+        # selectors separate.
+        available_seating_heading = page.locator(
+            'h3:has-text("Available seating options"), h2:has-text("Available seating options")'
+        )
+        available_seating_text = page.locator(
+            'text=/Available\\s+seating\\s+options/i'
+        )
+
+        select_table = await select_table_heading.count()
+        available_seating = (await available_seating_heading.count()) + (
+            await available_seating_text.count()
+        )
+
+        if select_table == 0 and available_seating == 0:
             logger.debug("No seating selection step detected")
             return False
-        # Heading present but no testid buttons — try generic buttons nearby
-        table_type_buttons = page.locator(
-            'button[aria-label*="Seating"], '
-            'button[aria-label*="Patio"], '
-            'button[aria-label*="Bar"], '
-            'button[aria-label*="Communal"], '
-            'button[aria-label*="Dining"]'
-        )
-        count = await table_type_buttons.count()
-        if count == 0:
-            logger.warning("Seating selection heading found but no clickable options")
-            return False
+
+        # Variant A: "Select a table type" UI, where the options are the buttons.
+        if select_table > 0:
+            # Heading present but no testid buttons — try generic buttons nearby
+            table_type_buttons = page.locator(
+                'button[aria-label*="Seating"], '
+                'button[aria-label*="Patio"], '
+                'button[aria-label*="Bar"], '
+                'button[aria-label*="Communal"], '
+                'button[aria-label*="Dining"]'
+            )
+            count = await table_type_buttons.count()
+            if count == 0:
+                logger.warning("Seating selection heading found but no clickable options")
+                return False
+        else:
+            # Variant B: "Available seating options" UI, where each option row has a generic
+            # "Select" button and the option label is nearby.
+            select_buttons = page.locator('button:has-text("Select")')
+            raw_btn_count = await select_buttons.count()
+            if raw_btn_count == 0:
+                logger.warning("Available seating options detected but no 'Select' buttons found")
+                return False
+
+            # Build candidate option texts by grabbing a meaningful chunk of surrounding text
+            # near each button (so we can match seating_preference like "Bar Seating").
+            candidates: list[tuple[int, str]] = []
+            for i in range(raw_btn_count):
+                btn = select_buttons.nth(i)
+                try:
+                    if not await btn.is_visible():
+                        continue
+                except Exception:
+                    continue
+
+                context_text = ""
+                try:
+                    context_text = await btn.evaluate(
+                        """(el) => {
+                          // Walk up the DOM to find a reasonably-sized container that
+                          // contains the option label text (not just the button).
+                          let n = el;
+                          for (let depth = 0; depth < 10; depth++) {
+                            n = n.parentElement;
+                            if (!n) break;
+                            const t = (n.innerText || "").trim();
+                            if (!t) continue;
+                            if (t.toLowerCase() === "select") continue;
+                            // Avoid grabbing the whole page; we only need local context.
+                            if (t.length < 2500) return t;
+                          }
+                          return "";
+                        }"""
+                    )
+                except Exception:
+                    context_text = ""
+
+                label = (context_text or (await btn.inner_text()).strip()).strip()
+                candidates.append((i, label))
+
+            if not candidates:
+                logger.warning("Available seating options detected but no visible 'Select' buttons found")
+                return False
+
+            option_texts = [t for _, t in candidates]
+            logger.info("Seating options available (%d): %s", len(candidates), option_texts)
+
+            chosen_idx: int | None = None
+            if seating_preference:
+                pref_lower = seating_preference.lower()
+                matches: list[tuple[int, int, str]] = []
+                for i, text in candidates:
+                    if pref_lower in text.lower():
+                        # Prefer the most specific (shortest) context match.
+                        matches.append((len(text), i, text))
+                if matches:
+                    matches.sort()
+                    _, chosen_idx, chosen_text = matches[0]
+                    logger.info(
+                        "Selecting preferred seating: %s (matched '%s')",
+                        chosen_text,
+                        seating_preference,
+                    )
+                else:
+                    logger.warning(
+                        "Preferred seating '%s' not found among %s — selecting first option",
+                        seating_preference,
+                        option_texts,
+                    )
+
+            if chosen_idx is None:
+                chosen_idx = candidates[0][0]
+                logger.info("Selecting seating option (first available): %s", candidates[0][1])
+
+            chosen_btn = select_buttons.nth(chosen_idx)
+            try:
+                await chosen_btn.scroll_into_view_if_needed()
+            except Exception:
+                pass
+            await chosen_btn.click()
+            await page.wait_for_timeout(2000)
+            return True
 
     # Log all available options
     options: list[str] = []
@@ -997,6 +1105,50 @@ async def _handle_credit_card_step(
 
     # ── Strategy 2: Accept cancellation / no-show policy ──────────
     # Look for checkboxes related to policies
+    checked_policies = 0
+
+    # Prefer clicking the *label* (inputs are often visually hidden / custom-styled)
+    policy_label_selectors = [
+        'label:has-text("terms and conditions")',
+        'label:has-text("I agree")',
+        'label:has-text("I accept")',
+        'label:has-text("I understand")',
+        'label:has-text("cancellation")',
+        'label:has-text("no-show")',
+    ]
+    for sel in policy_label_selectors:
+        labels = page.locator(sel)
+        try:
+            label_count = await labels.count()
+        except Exception as e:
+            logger.debug("Policy label selector %s failed to count: %s", sel, e)
+            continue
+
+        for i in range(label_count):
+            label = labels.nth(i)
+            try:
+                if not await label.is_visible():
+                    continue
+                cb = label.locator('input[type="checkbox"]')
+                if await cb.count() == 0:
+                    continue
+                if await cb.first.is_checked():
+                    continue
+                try:
+                    await label.scroll_into_view_if_needed()
+                except Exception:
+                    pass
+                await label.click(timeout=3_000)
+                checked_policies += 1
+                logger.info(
+                    "Checked policy checkbox via label: %s (instance %d)",
+                    sel,
+                    i + 1,
+                )
+            except Exception as e:
+                logger.debug("Policy label checkbox %s[%d] failed: %s", sel, i, e)
+
+    # Fallback: try matching checkbox inputs directly, then click an associated label/wrapper.
     policy_checkbox = page.locator(
         'input[type="checkbox"][name*="agree" i], '
         'input[type="checkbox"][name*="accept" i], '
@@ -1005,27 +1157,54 @@ async def _handle_credit_card_step(
         'input[type="checkbox"][id*="agree" i], '
         'input[type="checkbox"][id*="policy" i]'
     )
+    try:
+        policy_count = await policy_checkbox.count()
+    except Exception:
+        policy_count = 0
 
-    if await policy_checkbox.count() > 0:
-        for i in range(await policy_checkbox.count()):
-            cb = policy_checkbox.nth(i)
-            if not await cb.is_checked():
-                await cb.click()
-                logger.info("Checked policy agreement checkbox %d", i + 1)
-    else:
-        # Some pages use a label wrapping the checkbox
-        label_checkbox = page.locator(
-            'label:has-text("I agree") input[type="checkbox"], '
-            'label:has-text("I accept") input[type="checkbox"], '
-            'label:has-text("I understand") input[type="checkbox"], '
-            'label:has-text("cancellation") input[type="checkbox"]'
-        )
-        if await label_checkbox.count() > 0:
-            for i in range(await label_checkbox.count()):
-                cb = label_checkbox.nth(i)
-                if not await cb.is_checked():
-                    await cb.click()
-                    logger.info("Checked labelled policy checkbox %d", i + 1)
+    for i in range(policy_count):
+        cb = policy_checkbox.nth(i)
+        try:
+            if await cb.is_checked():
+                continue
+
+            try:
+                await cb.scroll_into_view_if_needed()
+            except Exception:
+                pass
+
+            if await cb.is_visible():
+                await cb.click(timeout=3_000)
+                checked_policies += 1
+                logger.info("Checked policy agreement checkbox %d (direct)", i + 1)
+                continue
+
+            cb_id = (await cb.get_attribute("id")) or ""
+            if cb_id:
+                label_for = page.locator(f'label[for="{cb_id}"]')
+                if await label_for.count() > 0 and await label_for.first.is_visible():
+                    await label_for.first.click(timeout=3_000)
+                    checked_policies += 1
+                    logger.info("Checked policy agreement checkbox %d (label[for])", i + 1)
+                    continue
+
+            ancestor_label = cb.locator("xpath=ancestor::label[1]")
+            if await ancestor_label.count() > 0 and await ancestor_label.first.is_visible():
+                await ancestor_label.first.click(timeout=3_000)
+                checked_policies += 1
+                logger.info("Checked policy agreement checkbox %d (ancestor label)", i + 1)
+                continue
+
+            # Last resort: force click the hidden input.
+            await cb.click(force=True, timeout=3_000)
+            checked_policies += 1
+            logger.info("Checked policy agreement checkbox %d (force)", i + 1)
+        except Exception as e:
+            # Never crash a booking attempt for a checkbox click — log and continue.
+            logger.warning("Failed to check policy agreement checkbox %d: %s", i + 1, e)
+
+    if checked_policies:
+        await page.wait_for_timeout(500)
 
     # ── Strategy 3: Click any "Continue" or "Agree" button in the
     #    credit card section (NOT the final "Complete" button) ──────

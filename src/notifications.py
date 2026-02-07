@@ -26,10 +26,10 @@ class EmailNotifier:
             logger.debug("Email notifications disabled — skipping send")
             return
 
-        if not all([self.config.smtp_user, self.config.smtp_password, self.config.recipient]):
+        if not all([self.config.SMTP_EMAIL, self.config.smtp_password, self.config.recipient]):
             logger.warning(
                 "Email config incomplete (user=%s, recipient=%s) — skipping",
-                bool(self.config.smtp_user),
+                bool(self.config.SMTP_EMAIL),
                 bool(self.config.recipient),
             )
             return
@@ -41,7 +41,7 @@ class EmailNotifier:
 
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
-        msg["From"] = self.config.smtp_user
+        msg["From"] = self.config.SMTP_EMAIL
         msg["To"] = self.config.recipient
 
         msg.attach(MIMEText(body_text, "plain"))
@@ -52,8 +52,8 @@ class EmailNotifier:
                 server.ehlo()
                 server.starttls()
                 server.ehlo()
-                server.login(self.config.smtp_user, self.config.smtp_password)
-                server.sendmail(self.config.smtp_user, self.config.recipient, msg.as_string())
+                server.login(self.config.SMTP_EMAIL, self.config.smtp_password)
+                server.sendmail(self.config.SMTP_EMAIL, self.config.recipient, msg.as_string())
             logger.info("✉️  Email sent successfully to %s", self.config.recipient)
         except Exception:
             logger.exception("Failed to send notification email to %s", self.config.recipient)
