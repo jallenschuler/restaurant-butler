@@ -66,6 +66,103 @@ async def fetch_upcoming_reservations(page: Page) -> list[OpenTableReservation]:
     return reservations
 
 
+# ── Post-booking verification ─────────────────────────────────────────
+
+
+def _normalize_for_match(s: str) -> str:
+    s = s.lower().strip()
+    s = s.replace("&", "and")
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _names_match(expected: str, actual: str) -> bool:
+    e = _normalize_for_match(expected)
+    a = _normalize_for_match(actual)
+    return bool(e) and bool(a) and (e in a or a in e)
+
+
+def _reservation_matches(
+    expected_restaurant: str,
+    expected_date: date,
+    expected_time_24: str,
+    expected_party_size: int,
+    r: OpenTableReservation,
+) -> bool:
+    if not _names_match(expected_restaurant, r.restaurant_name):
+        return False
+    if r.booking_date != expected_date:
+        return False
+    if r.booking_time != expected_time_24:
+        return False
+    if r.party_size != expected_party_size:
+        return False
+    if r.status != "upcoming":
+        return False
+    return True
+
+
+async def verify_upcoming_reservation(
+    page: Page,
+    *,
+    expected_restaurant: str,
+    expected_date: date,
+    expected_time_24: str,
+    expected_party_size: int,
+    retries: int = 4,
+    delay_seconds: float = 3.0,
+) -> Optional[OpenTableReservation]:
+    """Verify a reservation exists in the OpenTable account's Upcoming list.
+
+    This is a safety net: we only treat a booking as successful if it shows up
+    on the dining dashboard. OpenTable can sometimes render multiple restaurants'
+    slot widgets on one page; this prevents false "success" reports.
+    """
+    attempts = max(1, retries)
+    for attempt in range(1, attempts + 1):
+        logger.info(
+            "Post-booking verify [%d/%d]: looking for %s on %s at %s (party=%d) in Upcoming",
+            attempt,
+            attempts,
+            expected_restaurant,
+            expected_date,
+            expected_time_24,
+            expected_party_size,
+        )
+        try:
+            upcoming = await fetch_upcoming_reservations(page)
+        except Exception as e:
+            logger.warning("Post-booking verify: failed to fetch upcoming reservations: %s", e)
+            upcoming = []
+
+        for r in upcoming:
+            if _reservation_matches(
+                expected_restaurant,
+                expected_date,
+                expected_time_24,
+                expected_party_size,
+                r,
+            ):
+                logger.info(
+                    "Post-booking verify: ✅ found reservation in account: %s on %s at %s (party=%d)",
+                    r.restaurant_name,
+                    r.booking_date,
+                    r.booking_time,
+                    r.party_size,
+                )
+                return r
+
+        logger.info("Post-booking verify: not found yet")
+        if attempt < attempts:
+            await page.wait_for_timeout(int(delay_seconds * 1000))
+
+    logger.error(
+        "Post-booking verify: ❌ reservation not found in Upcoming after %d attempt(s)",
+        attempts,
+    )
+    return None
+
+
 # ── Text-based parser ────────────────────────────────────────────────
 
 

@@ -421,7 +421,12 @@ async def _execute_booking_job(
             target_time=result.booking_time,
             error_message=result.error,
         )
-        notifier.notify_booking_failure(rest.name, target, result.error or "Unknown error")
+        notifier.notify_booking_failure(
+            rest.name,
+            target,
+            result.error or "Unknown error",
+            screenshot_path=result.screenshot_path,
+        )
 
     elapsed = _time.monotonic() - job_start
     logger.info("Job completed in %.1f s (result: %s)", elapsed, "SUCCESS" if result.success else "FAILED")
@@ -521,6 +526,17 @@ async def _execute_quest_poll(
                 "Quest %s: found availability but outcome uncertain — %s",
                 quest.id, result.error,
             )
+            if quest.notify:
+                notifier.notify_quest_booking_failure(
+                    quest_id=quest.id,
+                    quest_description=quest.description,
+                    restaurant=result.restaurant_name,
+                    booking_date=result.booking_date,
+                    booking_time=result.booking_time or "",
+                    party_size=quest.party_size,
+                    reason=result.error or "Unknown error",
+                    screenshot_path=result.screenshot_path,
+                )
     else:
         # No availability found — record a check for the overall quest
         db.record_quest_check(

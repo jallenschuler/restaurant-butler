@@ -12,6 +12,7 @@ from typing import Optional
 from playwright.async_api import Page, TimeoutError as PlaywrightTimeout
 
 from .browser import navigate_with_retry
+from .reservations import verify_upcoming_reservation
 
 # TYPE_CHECKING avoids circular imports at runtime
 from typing import TYPE_CHECKING
@@ -36,6 +37,17 @@ class BookingResult:
     confirmation_id: Optional[str] = None
     error: Optional[str] = None
     screenshot_path: Optional[str] = None  # path to debug screenshot on failure
+
+
+@dataclass(frozen=True)
+class BookingSummary:
+    """Best-effort summary of the reservation currently shown on the page."""
+
+    restaurant: str
+    month: int
+    day: int
+    time_24: str
+    party_size: Optional[int] = None
 
 
 # ── Screenshot helper ─────────────────────────────────────────────────
@@ -79,6 +91,212 @@ def _to_12h(time_24: str) -> str:
     if display_hour == 0:
         display_hour = 12
     return f"{display_hour}:{minute:02d} {ampm}"
+
+
+def _normalize_for_match(s: str) -> str:
+    """Normalize a string for fuzzy matching across OT UI variants.
+
+    Examples:
+      - "Rolf & Daughters" vs "Rolf and Daughters"
+    """
+    s = s.lower().strip()
+    s = s.replace("&", "and")
+    s = re.sub(r"[^a-z0-9]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _names_match(expected: str, actual: str) -> bool:
+    e = _normalize_for_match(expected)
+    a = _normalize_for_match(actual)
+    return bool(e) and bool(a) and (e in a or a in e)
+
+
+def _parse_month_name(month_str: str) -> Optional[int]:
+    for fmt in ("%B", "%b"):
+        try:
+            return datetime.strptime(month_str, fmt).month
+        except ValueError:
+            continue
+    return None
+
+
+def _parse_booking_summary_from_text(text: str) -> Optional[BookingSummary]:
+    """Extract the primary booking summary from page text (best-effort).
+
+    We intentionally avoid naïve substring checks on the whole page because OT
+    pages can contain other restaurant names (e.g. "Your dining history").
+    Instead we look for a block that contains a restaurant-looking line with
+    nearby date + time (+ optional party size).
+    """
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        return None
+
+    date_re = re.compile(
+        r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\w*,?\s+(\w+)\s+(\d{1,2})",
+        re.IGNORECASE,
+    )
+    time_re = re.compile(r"(\d{1,2}:\d{2}\s*[AP]M)", re.IGNORECASE)
+    party_re = re.compile(r"\b(\d{1,2})\s+people\b|\b(\d{1,2})\s+person\b", re.IGNORECASE)
+
+    # Normalize-based skips to handle curly apostrophes and other punctuation.
+    skip_norm = {
+        "you re almost done",
+        "reservation confirmed",
+        "available seating options",
+        "diner details",
+        "your details",
+        "open table regulars",
+        "what to know before you go",
+        "important dining information",
+        "who s going",
+    }
+
+    def _is_plausible_restaurant_line(line: str) -> bool:
+        if len(line) < 3:
+            return False
+        if re.fullmatch(r"\d{1,2}", line):
+            return False
+        if date_re.search(line) or time_re.search(line):
+            return False
+        if party_re.search(line):
+            return False
+        norm = _normalize_for_match(line)
+        if not norm:
+            return False
+        if norm in skip_norm:
+            return False
+        return True
+
+    # Strategy: find the first date+time block near the top, then read the
+    # restaurant line immediately above it (skipping headers).
+    max_i = min(len(lines), 120)
+    for i in range(max_i):
+        dm = date_re.search(lines[i])
+        if not dm:
+            continue
+
+        month = _parse_month_name(dm.group(2))
+        if not month:
+            continue
+        day = int(dm.group(3))
+
+        tm = None
+        tm_idx = i
+        for j in range(i, min(i + 8, max_i)):
+            tm = time_re.search(lines[j])
+            if tm:
+                tm_idx = j
+                break
+        if not tm:
+            continue
+
+        time_24 = _parse_slot_text_to_24h(tm.group(1))
+
+        # Party size is often nearby; search around the date/time lines.
+        window_text = "\n".join(lines[max(0, i - 6) : min(len(lines), tm_idx + 10)])
+        pm = party_re.search(window_text)
+        party_size: Optional[int] = None
+        if pm:
+            party_size = int(pm.group(1) or pm.group(2))  # type: ignore[arg-type]
+
+        restaurant = ""
+        for k in range(i - 1, max(i - 14, -1), -1):
+            cand = lines[k]
+            if _is_plausible_restaurant_line(cand):
+                restaurant = cand
+                break
+
+        if not restaurant:
+            continue
+
+        return BookingSummary(
+            restaurant=restaurant,
+            month=month,
+            day=day,
+            time_24=time_24,
+            party_size=party_size,
+        )
+
+    return None
+
+
+async def _extract_booking_summary(page: Page) -> Optional[BookingSummary]:
+    """Extract booking summary from the current page."""
+    for selector in ("main, [role='main']", "body"):
+        try:
+            loc = page.locator(selector).first
+            if await loc.count() == 0:
+                continue
+            txt = await loc.inner_text()
+            summary = _parse_booking_summary_from_text(txt)
+            if summary:
+                return summary
+        except Exception:
+            continue
+    return None
+
+
+async def _validate_booking_target(
+    page: Page,
+    expected_restaurant: str,
+    expected_date: date,
+    expected_time_24: str,
+    expected_party_size: int,
+    *,
+    debug_restaurant: str,
+    debug_date: date,
+    label: str,
+) -> tuple[bool, Optional[str], Optional[str]]:
+    """Fail-safe validation before clicking the final confirmation button.
+
+    Returns: (ok, error_message, screenshot_path)
+    """
+    summary = await _extract_booking_summary(page)
+    if not summary:
+        screenshot = await _save_debug_screenshot(
+            page, f"{label}_no_summary", debug_restaurant, debug_date
+        )
+        return (
+            False,
+            "Refusing to confirm — could not extract booking summary from page "
+            "(to prevent booking the wrong restaurant/date).",
+            screenshot,
+        )
+
+    mismatches: list[str] = []
+    if not _names_match(expected_restaurant, summary.restaurant):
+        mismatches.append(
+            f"restaurant expected {expected_restaurant!r} got {summary.restaurant!r}"
+        )
+
+    if (summary.month, summary.day) != (expected_date.month, expected_date.day):
+        got_md = f"{summary.month:02d}-{summary.day:02d}"
+        exp_md = f"{expected_date.month:02d}-{expected_date.day:02d}"
+        mismatches.append(f"date expected {exp_md} got {got_md}")
+
+    if summary.time_24 != expected_time_24:
+        mismatches.append(
+            f"time expected {expected_time_24} got {summary.time_24}"
+        )
+
+    # Party size isn't always present in our parsed block; only enforce if we got one.
+    if summary.party_size is not None and summary.party_size != expected_party_size:
+        mismatches.append(
+            f"party expected {expected_party_size} got {summary.party_size}"
+        )
+
+    if mismatches:
+        screenshot = await _save_debug_screenshot(
+            page, f"{label}_mismatch", debug_restaurant, debug_date
+        )
+        return (
+            False,
+            "Refusing to confirm — booking target mismatch: " + "; ".join(mismatches),
+            screenshot,
+        )
+
+    return True, None, None
 
 
 # ── URL builder ───────────────────────────────────────────────────────
@@ -421,6 +639,30 @@ async def attempt_booking(
     # ── Step 11: Click "Complete reservation" ─────────────────────
     logger.info("[Step 11/12] Clicking 'Complete reservation' button")
     _step_t = _time.monotonic()
+
+    # Fail-safe: verify the page's booking summary matches our intended target
+    ok, err, screenshot = await _validate_booking_target(
+        page,
+        expected_restaurant=restaurant_name,
+        expected_date=target_date,
+        expected_time_24=clicked_time,
+        expected_party_size=party_size,
+        debug_restaurant=restaurant_name,
+        debug_date=target_date,
+        label="pre_confirm_validate",
+    )
+    if not ok:
+        logger.error("[Step 11] %s", err)
+        return BookingResult(
+            success=False,
+            restaurant=restaurant_name,
+            booking_date=target_date,
+            booking_time=clicked_time,
+            party_size=party_size,
+            error=err,
+            screenshot_path=screenshot,
+        )
+
     confirmed = await _click_complete_reservation(page, restaurant_name, target_date)
 
     if not confirmed:
@@ -473,6 +715,31 @@ async def attempt_booking(
         screenshot = await _save_debug_screenshot(
             page, "SUCCESS", restaurant_name, target_date
         )
+        verified = await verify_upcoming_reservation(
+            page,
+            expected_restaurant=restaurant_name,
+            expected_date=target_date,
+            expected_time_24=clicked_time,
+            expected_party_size=party_size,
+        )
+        if not verified:
+            screenshot2 = await _save_debug_screenshot(
+                page, "account_verify_failed", restaurant_name, target_date
+            )
+            return BookingResult(
+                success=False,
+                restaurant=restaurant_name,
+                booking_date=target_date,
+                booking_time=clicked_time,
+                party_size=party_size,
+                confirmation_id=confirmation_id,
+                error=(
+                    "Confirmation page looked successful, but reservation was not found "
+                    "in Upcoming reservations — refusing to mark as booked."
+                ),
+                screenshot_path=screenshot2 or screenshot,
+            )
+
         return BookingResult(
             success=True,
             restaurant=restaurant_name,
@@ -517,15 +784,40 @@ async def attempt_booking(
     screenshot = await _save_debug_screenshot(
         page, "outcome_uncertain", restaurant_name, target_date
     )
+    verified = await verify_upcoming_reservation(
+        page,
+        expected_restaurant=restaurant_name,
+        expected_date=target_date,
+        expected_time_24=clicked_time,
+        expected_party_size=party_size,
+    )
+    if verified:
+        logger.info("Post-booking verify succeeded despite ambiguous confirmation page — treating as booked")
+        return BookingResult(
+            success=True,
+            restaurant=restaurant_name,
+            booking_date=target_date,
+            booking_time=clicked_time,
+            party_size=party_size,
+            confirmation_id=confirmation_id,
+            screenshot_path=screenshot,
+        )
+
+    screenshot2 = await _save_debug_screenshot(
+        page, "account_verify_failed", restaurant_name, target_date
+    )
     return BookingResult(
-        success=True,
+        success=False,
         restaurant=restaurant_name,
         booking_date=target_date,
         booking_time=clicked_time,
         party_size=party_size,
         confirmation_id=confirmation_id,
-        error="Confirmation uncertain — please verify manually",
-        screenshot_path=screenshot,
+        error=(
+            "Confirmation outcome unclear and reservation not found in Upcoming reservations — "
+            "refusing to mark as booked."
+        ),
+        screenshot_path=screenshot2 or screenshot,
     )
 
 
@@ -583,6 +875,15 @@ async def _click_best_time_slot(
             pass
 
     # ── Log all slot elements for debugging ───────────────────────────
+    slot_list_count = await page.locator('[aria-label="Available time slots"]').count()
+    strict_restaurant_filter = slot_list_count > 1 and bool(restaurant_name.strip())
+    if strict_restaurant_filter:
+        logger.warning(
+            "Multiple 'Available time slots' lists detected (%d). "
+            "Enabling strict restaurant filter to avoid clicking another restaurant's slot.",
+            slot_list_count,
+        )
+
     all_list_btns = page.locator(
         '[aria-label="Available time slots"] a[role="button"], '
         '[aria-label="Available time slots"] button'
@@ -612,6 +913,18 @@ async def _click_best_time_slot(
             if "reserve table" in text or "select table type" in text:
                 return True
             return False
+        except Exception:
+            return False
+
+    async def _matches_expected_restaurant(btn) -> bool:
+        """Return True if the element appears to belong to the expected restaurant."""
+        if not strict_restaurant_filter:
+            return True
+        try:
+            aria = (await btn.get_attribute("aria-label")) or ""
+            if not aria:
+                return False
+            return _normalize_for_match(restaurant_name) in _normalize_for_match(aria)
         except Exception:
             return False
 
@@ -685,7 +998,11 @@ async def _click_best_time_slot(
                 if count > 0:
                     for i in range(min(count, 5)):
                         el = loc.nth(i)
-                        if await el.is_visible() and await _is_real_time_slot(el):
+                        if (
+                            await el.is_visible()
+                            and await _is_real_time_slot(el)
+                            and await _matches_expected_restaurant(el)
+                        ):
                             text = ""
                             try:
                                 text = (await el.inner_text()).strip()
@@ -722,7 +1039,11 @@ async def _click_best_time_slot(
         logger.info("Found %d <a> slot element(s) — checking for real time slots", fb_count)
         for i in range(fb_count):
             el = all_slots.nth(i)
-            if await el.is_visible() and await _is_real_time_slot(el):
+            if (
+                await el.is_visible()
+                and await _is_real_time_slot(el)
+                and await _matches_expected_restaurant(el)
+            ):
                 text = (await el.inner_text()).strip()
                 logger.info("Clicking fallback slot [%d]: %s", i, text)
                 await el.click()
@@ -742,11 +1063,21 @@ async def _click_best_time_slot(
         logger.info("Found %d aria-label reservation link(s)", lf_count)
         for i in range(lf_count):
             el = link_fallback.nth(i)
-            if await el.is_visible():
+            if (
+                await el.is_visible()
+                and await _is_real_time_slot(el)
+                and await _matches_expected_restaurant(el)
+            ):
                 text = (await el.inner_text()).strip()
-                logger.info("Clicking link-fallback slot [%d]: %s", i, text[:80])
+                aria = (await el.get_attribute("aria-label")) or ""
+                logger.info(
+                    "Clicking link-fallback slot [%d]: text=%r aria=%r",
+                    i,
+                    text[:80],
+                    aria[:120],
+                )
                 await el.click()
-                return _parse_slot_text_to_24h(text)
+                return _parse_slot_text_to_24h(aria or text)
 
     # Tertiary fallback: <button> in slot list (in case OT ever changes)
     btn_fallback = page.locator('[aria-label="Available time slots"] button')
@@ -754,7 +1085,11 @@ async def _click_best_time_slot(
     if bf_count > 0:
         for i in range(bf_count):
             btn = btn_fallback.nth(i)
-            if await btn.is_visible() and await _is_real_time_slot(btn):
+            if (
+                await btn.is_visible()
+                and await _is_real_time_slot(btn)
+                and await _matches_expected_restaurant(btn)
+            ):
                 text = (await btn.inner_text()).strip()
                 logger.info("Clicking button-fallback slot [%d]: %s", i, text)
                 await btn.click()

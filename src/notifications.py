@@ -106,10 +106,17 @@ class EmailNotifier:
         restaurant: str,
         booking_date: date,
         reason: str,
+        screenshot_path: Optional[str] = None,
     ) -> None:
         """Send a failure notification when booking could not be completed."""
         date_str = booking_date.strftime("%A, %B %d, %Y")
         subject = f"Booking Failed: {restaurant} on {date_str}"
+
+        debug_line_html = ""
+        debug_line_text = ""
+        if screenshot_path:
+            debug_line_html = f"<p><strong>Debug screenshot:</strong> <code>{screenshot_path}</code></p>"
+            debug_line_text = f"Debug screenshot: {screenshot_path}\n"
 
         body_html = f"""
         <div style="font-family: sans-serif; max-width: 500px;">
@@ -117,6 +124,7 @@ class EmailNotifier:
             <p><strong>Restaurant:</strong> {restaurant}</p>
             <p><strong>Date:</strong> {date_str}</p>
             <p><strong>Reason:</strong> {reason}</p>
+            {debug_line_html}
             <hr>
             <p style="color: #888; font-size: 12px;">
                 Restaurant butler will try again on the next eligible night.
@@ -129,6 +137,7 @@ class EmailNotifier:
             f"Restaurant: {restaurant}\n"
             f"Date: {date_str}\n"
             f"Reason: {reason}\n"
+            f"{debug_line_text}"
         )
 
         self._send(subject, body_html, body_text)
@@ -218,6 +227,63 @@ class EmailNotifier:
 
         logger.info(
             "Sending quest-fulfilled notification: quest=%s, restaurant=%s, date=%s",
+            quest_id, restaurant, date_str,
+        )
+        self._send(subject, body_html, body_text)
+
+    def notify_quest_booking_failure(
+        self,
+        quest_id: str,
+        quest_description: str,
+        restaurant: str,
+        booking_date: date,
+        booking_time: str,
+        party_size: int,
+        reason: str,
+        screenshot_path: Optional[str] = None,
+    ) -> None:
+        """Send a notification when a quest found availability but did not book."""
+        date_str = booking_date.strftime("%A, %B %d, %Y")
+        subject = f"❌ Quest Booking Failed: {restaurant} on {date_str}"
+
+        debug_line_html = ""
+        debug_line_text = ""
+        if screenshot_path:
+            debug_line_html = f"<p><strong>Debug screenshot:</strong> <code>{screenshot_path}</code></p>"
+            debug_line_text = f"Debug screenshot: {screenshot_path}\n"
+
+        body_html = f"""
+        <div style="font-family: sans-serif; max-width: 500px;">
+            <h2 style="color: #cc3333;">❌ Quest Booking Failed</h2>
+            <p style="color: #555; font-style: italic;">"{quest_description}"</p>
+            <p><strong>Quest ID:</strong> {quest_id}</p>
+            <p><strong>Restaurant:</strong> {restaurant}</p>
+            <p><strong>Date:</strong> {date_str}</p>
+            <p><strong>Time:</strong> {booking_time}</p>
+            <p><strong>Party size:</strong> {party_size}</p>
+            <p><strong>Reason:</strong> {reason}</p>
+            {debug_line_html}
+            <hr>
+            <p style="color: #888; font-size: 12px;">
+                Restaurant butler did not mark this quest fulfilled. It will keep polling.
+            </p>
+        </div>
+        """
+
+        body_text = (
+            f"Quest Booking Failed\n\n"
+            f"Quest: {quest_description}\n"
+            f"Quest ID: {quest_id}\n"
+            f"Restaurant: {restaurant}\n"
+            f"Date: {date_str}\n"
+            f"Time: {booking_time}\n"
+            f"Party size: {party_size}\n"
+            f"Reason: {reason}\n"
+            f"{debug_line_text}"
+        )
+
+        logger.info(
+            "Sending quest-booking-failure notification: quest=%s, restaurant=%s, date=%s",
             quest_id, restaurant, date_str,
         )
         self._send(subject, body_html, body_text)

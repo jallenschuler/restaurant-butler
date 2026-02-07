@@ -1,0 +1,66 @@
+# This file is a TEMPLATE/EXAMPLE only.
+# The daemon intentionally ignores `quests/example-quest.yaml`.
+
+# -----------------------------------------------------------------------------
+# FULL EXAMPLE (all supported quest options)
+# -----------------------------------------------------------------------------
+# NOTE: Keep this block updated when new quest-configurable options are added.
+#
+# description: "FULL EXAMPLE — dinner at Rolf & Daughters or Urban Grub"
+# party_size: 2
+#
+# # Restaurants are checked in preference order (first = most preferred).
+# restaurants:
+#   - name: "Rolf & Daughters"
+#     url: "https://www.opentable.com/r/rolf-and-daughters-nashville"
+#     seating_preference: "Bar Seating"  # optional
+#   - name: "Urban Grub"
+#     url: "https://www.opentable.com/r/urban-grub-nashville"
+#     seating_preference: "Patio"  # optional
+#
+# # Dates can be individual ISO dates and/or inclusive ranges (expanded automatically).
+# dates:
+#   # Range as mapping (inclusive):
+#   - start: 2026-03-01
+#     end: 2026-03-31
+#   # You can mix in additional single days or list-ranges too:
+#   - 2026-04-05
+#   - [2026-04-10, 2026-04-12]
+#
+# # Inclusive time window; the bot searches 15-minute slots within this range.
+# time_range: ["5:00 PM", "8:00 PM"]
+#
+# # How often to re-check availability.
+# poll_interval_minutes: 30
+#
+# # Optional: stop searching after this date.
+# expires: 2026-03-31
+#
+# # Whether to send notifications for quest events.
+# notify: true
+
+description: "Valentines dinner at a top Nashville spot"
+party_size: 2
+
+# Restaurants are checked in preference order.
+restaurants:
+  - ref: "kase-x-noko"
+  - ref: "noko"
+  - ref: "rolf-and-daughters"
+    seating_preference: "Bar Seating"  # optional (overrides catalog default)
+  - ref: "the-optimist"
+  - ref: "urban-grub"
+
+# Dates can be explicit ISO dates OR inclusive date ranges (expanded automatically).
+dates:
+  - 2026-02-14
+
+# Inclusive time window; the bot searches 15-minute slots within this range.
+time_range: ["5:00 PM", "8:00 PM"]
+
+poll_interval_minutes: 5 # How often to re-check availability.
+
+expires: 2026-02-14 # Optional: stop searching after this date.
+
+# Whether to send notifications for quest events.
+notify: true

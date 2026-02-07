@@ -28,11 +28,13 @@ from .opentable.booking import (
     _handle_seating_selection,
     _handle_credit_card_step,
     _click_complete_reservation,
+    _validate_booking_target,
     _extract_confirmation_id,
     _save_debug_screenshot,
     _to_12h,
 )
 from .opentable.browser import navigate_with_retry
+from .opentable.reservations import verify_upcoming_reservation
 from .quest import Quest, QuestRestaurant
 
 logger = logging.getLogger(__name__)
@@ -204,6 +206,30 @@ async def scan_and_book_quest(
                 )
 
             # Click "Complete reservation"
+            ok, err, screenshot = await _validate_booking_target(
+                page,
+                expected_restaurant=rest.name,
+                expected_date=target_date,
+                expected_time_24=clicked_time,
+                expected_party_size=quest.party_size,
+                debug_restaurant=rest.name,
+                debug_date=target_date,
+                label="quest_pre_confirm_validate",
+            )
+            if not ok:
+                logger.error("    %s", err)
+                return QuestScanResult(
+                    found=True,
+                    restaurant_name=rest.name,
+                    restaurant_url=rest.url,
+                    booking_date=target_date,
+                    booking_time=clicked_time,
+                    party_size=quest.party_size,
+                    error=err,
+                    screenshot_path=screenshot,
+                    checks_performed=checks,
+                )
+
             confirmed = await _click_complete_reservation(page, rest.name, target_date)
             if not confirmed:
                 logger.warning("    Could not find confirmation button")
@@ -244,11 +270,40 @@ async def scan_and_book_quest(
 
             if is_confirmed:
                 logger.info(
-                    "🎉 QUEST FULFILLED: %s at %s on %s (confirmation: %s)",
-                    rest.name, target_date, clicked_time, confirmation_id,
+                    "Quest confirmation page indicates success — verifying in Upcoming reservations…"
                 )
-                screenshot = await _save_debug_screenshot(
-                    page, "quest_SUCCESS", rest.name, target_date
+                screenshot = await _save_debug_screenshot(page, "quest_SUCCESS", rest.name, target_date)
+
+                verified = await verify_upcoming_reservation(
+                    page,
+                    expected_restaurant=rest.name,
+                    expected_date=target_date,
+                    expected_time_24=clicked_time,
+                    expected_party_size=quest.party_size,
+                )
+                if not verified:
+                    screenshot2 = await _save_debug_screenshot(
+                        page, "quest_account_verify_failed", rest.name, target_date
+                    )
+                    return QuestScanResult(
+                        found=True,
+                        restaurant_name=rest.name,
+                        restaurant_url=rest.url,
+                        booking_date=target_date,
+                        booking_time=clicked_time,
+                        party_size=quest.party_size,
+                        confirmation_id=None,
+                        error=(
+                            "Confirmation page looked successful, but reservation was not found "
+                            "in Upcoming reservations — refusing to mark quest fulfilled."
+                        ),
+                        screenshot_path=screenshot2 or screenshot,
+                        checks_performed=checks,
+                    )
+
+                logger.info(
+                    "🎉 QUEST VERIFIED: %s at %s on %s (confirmation: %s)",
+                    rest.name, target_date, clicked_time, confirmation_id,
                 )
                 return QuestScanResult(
                     found=True,
@@ -269,6 +324,30 @@ async def scan_and_book_quest(
             screenshot = await _save_debug_screenshot(
                 page, "quest_uncertain", rest.name, target_date
             )
+            verified = await verify_upcoming_reservation(
+                page,
+                expected_restaurant=rest.name,
+                expected_date=target_date,
+                expected_time_24=clicked_time,
+                expected_party_size=quest.party_size,
+            )
+            if verified:
+                logger.info("Post-booking verify succeeded despite ambiguous confirmation page — treating as fulfilled")
+                return QuestScanResult(
+                    found=True,
+                    restaurant_name=rest.name,
+                    restaurant_url=rest.url,
+                    booking_date=target_date,
+                    booking_time=clicked_time,
+                    party_size=quest.party_size,
+                    confirmation_id=confirmation_id,
+                    screenshot_path=screenshot,
+                    checks_performed=checks,
+                )
+
+            screenshot2 = await _save_debug_screenshot(
+                page, "quest_account_verify_failed", rest.name, target_date
+            )
             return QuestScanResult(
                 found=True,
                 restaurant_name=rest.name,
@@ -276,9 +355,12 @@ async def scan_and_book_quest(
                 booking_date=target_date,
                 booking_time=clicked_time,
                 party_size=quest.party_size,
-                confirmation_id=confirmation_id,
-                error="Confirmation uncertain — please verify manually",
-                screenshot_path=screenshot,
+                confirmation_id=None,
+                error=(
+                    "Confirmation outcome unclear and reservation not found in Upcoming reservations — "
+                    "refusing to mark quest fulfilled."
+                ),
+                screenshot_path=screenshot2 or screenshot,
                 checks_performed=checks,
             )
 
