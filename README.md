@@ -2,7 +2,7 @@
 
 Restaurant Butler is a long-running daemon that runs in Docker and continuously searches for (and can book) OpenTable reservations based on either:
 
-- `config/config.yaml` (restaurant “snipe” mode)
+- `config/sniper.yaml` + `config/global.yaml` (restaurant “snipe” mode + global settings)
 - `quests/*.yaml` (quest mode — ad-hoc booking requests)
 
 It’s designed to run 24/7 as a **systemd user service**.
@@ -39,7 +39,7 @@ Minimum variables:
 
 Optional overrides:
 
-- `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`: only if the OTP-reading IMAP inbox is different from `SMTP_EMAIL` (defaults are described in `config/config.yaml`)
+- `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`: only if the OTP-reading IMAP inbox is different from `SMTP_EMAIL` (defaults are described in `config/global.yaml`)
 
 3. **Configure email forwarding (OTP codes)**
 
@@ -50,7 +50,7 @@ OpenTable is passwordless and sends one-time codes by email. The bot reads those
 
 4. **Configure restaurants / quests**
 
-- Edit `config/config.yaml` for persistent config
+- Edit `config/sniper.yaml` (snipe restaurants) and `config/global.yaml` (global settings)
 - Or add quests under `quests/` (see examples in the config file, or run the quest CLI).
   - `quests/example-quest.yaml` is a **template** and is **ignored by the daemon** — copy it to a new filename for a real quest.
 
@@ -104,7 +104,7 @@ Quest YAML format + options are documented in `quests/README.md` (and `quests/ex
 
 ## Global blackout dates (vacations / do-not-book windows)
 
-You can configure **global blackout dates** in `config/config.yaml` so the butler will **never book** reservations on those days — even if they match a restaurant’s snipe criteria or a quest’s date window.
+You can configure **global blackout dates** in `config/global.yaml` so the butler will **never book** reservations on those days — even if they match a restaurant’s snipe criteria or a quest’s date window.
 
 Example:
 

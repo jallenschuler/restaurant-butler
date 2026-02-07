@@ -61,5 +61,5 @@ Note: the `quest add` CLI currently expects **explicit dates**; date ranges are 
 
 ## Global overrides that also apply to quests
 
-- **Global blackout dates** in `config/config.yaml` (`blackouts:`) apply to quests too — the bot will never book on those dates even if the quest matches.
+- **Global blackout dates** in `config/global.yaml` (`blackouts:`) apply to quests too — the bot will never book on those dates even if the quest matches.
 

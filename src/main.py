@@ -856,8 +856,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--config",
-        default="config/config.yaml",
-        help="Path to config YAML file (default: config/config.yaml)",
+        default="config",
+        help=(
+            "Path to config directory (default: config/) containing global.yaml + sniper.yaml, "
+            "or a legacy single YAML file"
+        ),
     )
 
     mode = parser.add_mutually_exclusive_group()

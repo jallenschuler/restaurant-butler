@@ -184,7 +184,7 @@ class AppConfig:
 
 
 def load_config(
-    config_path: str = "config/config.yaml",
+    config_path: str = "config",
     env_path: Optional[str] = None,
 ) -> AppConfig:
     """Load configuration from YAML file and environment variables.
@@ -197,24 +197,51 @@ def load_config(
     else:
         load_dotenv()  # loads from .env in cwd by default
 
-    # Load YAML config
-    config_file = Path(config_path)
-    if not config_file.exists():
-        raise FileNotFoundError(f"Config file not found: {config_path}")
+    # Load YAML config(s)
+    config_root = Path(config_path)
+    raw_global: dict = {}
+    raw_sniper: dict = {}
 
-    with open(config_file) as f:
-        raw = yaml.safe_load(f)
+    if config_root.is_dir():
+        global_file = config_root / "global.yaml"
+        sniper_file = config_root / "sniper.yaml"
 
-    # Parse global blackouts
-    blackouts = BlackoutConfig.from_raw(raw.get("blackouts", []))
+        if not global_file.exists():
+            raise FileNotFoundError(
+                f"Global config not found: {global_file} (expected in directory {config_root})"
+            )
+        if not sniper_file.exists():
+            raise FileNotFoundError(
+                f"Sniper config not found: {sniper_file} (expected in directory {config_root})"
+            )
 
-    # Parse restaurants
+        with open(global_file) as f:
+            raw_global = yaml.safe_load(f) or {}
+        with open(sniper_file) as f:
+            raw_sniper = yaml.safe_load(f) or {}
+
+        loaded_from = f"{config_root} (global.yaml + sniper.yaml)"
+    else:
+        # Legacy single-file configuration (pre-split). The same YAML contained both
+        # global settings and snipe restaurants.
+        if not config_root.exists():
+            raise FileNotFoundError(f"Config path not found: {config_path}")
+        with open(config_root) as f:
+            raw = yaml.safe_load(f) or {}
+        raw_global = raw
+        raw_sniper = raw
+        loaded_from = str(config_root)
+
+    # Parse global blackouts (global.yaml)
+    blackouts = BlackoutConfig.from_raw(raw_global.get("blackouts", []))
+
+    # Parse restaurants (sniper.yaml)
     restaurants = []
-    for r in raw.get("restaurants", []):
+    for r in raw_sniper.get("restaurants", []):
         restaurants.append(RestaurantConfig(**r))
 
-    # Parse email config from YAML, then override with env vars
-    email_raw = raw.get("notifications", {}).get("email", {})
+    # Parse email config from YAML (global.yaml), then override with env vars
+    email_raw = raw_global.get("notifications", {}).get("email", {})
     email = EmailConfig(
         enabled=email_raw.get("enabled", True),
         smtp_host=email_raw.get("smtp_host", "smtp.gmail.com"),
@@ -263,7 +290,7 @@ def load_config(
     )
 
     # ── Log loaded configuration summary ──────────────────────────────
-    logger.info("Configuration loaded from %s", config_path)
+    logger.info("Configuration loaded from %s", loaded_from)
     logger.info("  Restaurants: %d configured", len(restaurants))
     for r in restaurants:
         logger.info(

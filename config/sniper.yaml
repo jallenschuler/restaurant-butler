@@ -1,0 +1,97 @@
+# ═══════════════════════════════════════════════════════════════════════
+# Restaurant butler — Sniper configuration (snipe mode restaurants)
+# ═══════════════════════════════════════════════════════════════════════
+#
+# This file contains ONLY snipe-mode restaurant entries.
+#
+# Global settings (notifications, blackouts, etc) live in: `config/global.yaml`
+# Quest YAML schema + examples live in: `quests/README.md`
+#
+
+# restaurants:  (list)
+#   Each entry defines a restaurant the bot will attempt to book in snipe mode.
+#
+#   ── Required ────────────────────────────────────────────────────────
+#
+#   name              (string)
+#       Human-readable restaurant name. Used in logs, notifications,
+#       and the local state database. Must match across runs so the
+#       bot can track history for this restaurant.
+#
+#   url               (string)
+#       Full OpenTable restaurant page URL.
+#       Example: "https://www.opentable.com/r/kase-x-noko-nashville"
+#
+#   ── Booking window ──────────────────────────────────────────────────
+#
+#   advance_days      (integer, default: 42)
+#       How many days in advance the restaurant opens reservations.
+#       42 = 6 weeks. The bot targets midnight CST on the night the
+#       new date rolls into the booking window.
+#
+#   ── Time & day preferences ──────────────────────────────────────────
+#
+#   time_preferences  (list of strings, default: ["5:30 PM", "7:00 PM", "8:30 PM"])
+#       Ordered list of preferred reservation times. The bot tries
+#       each time in order and books the first available slot.
+#       Accepts 12-hour ("5:30 PM", "7:00 pm") or 24-hour ("17:30")
+#       format — they are normalised internally.
+#
+#   day_preferences   (list of strings, default: ["thursday", "friday", "saturday"])
+#       Days of the week the bot will attempt to book. If the target
+#       date falls on a day not in this list, the attempt is skipped.
+#       Use lowercase full names: monday, tuesday, wednesday, etc.
+#
+#   party_size        (integer, default: 2)
+#       Number of guests for the reservation.
+#
+#   ── Booking constraints ─────────────────────────────────────────────
+#   These limits prevent over-booking and are checked against all
+#   confirmed reservations in the local DB (including ones scraped
+#   from your OpenTable account).
+#
+#   max_per_week      (integer, default: 1)
+#   max_per_month     (integer, default: 2)
+#   min_days_between  (integer, default: 5)
+#
+#   ── Seating preference ───────────────────────────────────────────────
+#
+#   seating_preference    (string, default: "")
+#       Preferred seating/table type when the restaurant offers multiple options
+#       (e.g. "Bar Seating", "Patio", "Communal Seating", "Dining Room").
+#       If unavailable, the first available option is selected instead.
+#
+#   ── Payment ─────────────────────────────────────────────────────────
+#
+#   requires_credit_card  (boolean, default: false)
+#       Whether the restaurant requires a credit card hold to confirm the reservation.
+#
+
+# ── Example: fully-specified snipe-mode restaurant entry ───────────────
+# NOTE: Keep this example updated when new restaurant config fields are added.
+#
+# restaurants:
+#   - name: "EXAMPLE — Your Restaurant Name"
+#     url: "https://www.opentable.com/r/your-restaurant-city"
+#     advance_days: 42
+#     time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
+#     day_preferences: ["thursday", "friday", "saturday"]
+#     party_size: 2
+#     max_per_week: 1
+#     max_per_month: 2
+#     min_days_between: 5
+#     seating_preference: "Bar Seating"   # optional
+#     requires_credit_card: true
+
+restaurants:
+  - name: "Kase x Noko"
+    url: "https://www.opentable.com/r/kase-x-noko-nashville"
+    advance_days: 42
+    time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
+    day_preferences: ["thursday", "friday", "saturday"]
+    party_size: 2
+    max_per_week: 2
+    max_per_month: 4
+    min_days_between: 3
+    requires_credit_card: true
+

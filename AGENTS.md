@@ -2,7 +2,7 @@
 
 This repository is maintained with help from automated agents. Follow these rules whenever you make changes.
 
-This program is a daemon that runs a docker container as a persistent systemd service. It works around the clock to search for and book restaurant reservations for it's user using OpenTable, which are configured either via quests/ or via config/config.yaml by the user. Read comments in config.yaml to understand the different modes of operation.
+This program is a daemon that runs a docker container as a persistent systemd service. It works around the clock to search for and book restaurant reservations for it's user using OpenTable, which are configured either via `quests/*.yaml` (quest mode) or via `config/sniper.yaml` + `config/global.yaml` (snipe mode + global settings). Read the comments in those files (and `quests/README.md`) to understand the different modes of operation.
 
 The user's OpenTable account login credentials are stored locally in the untracked file .env, and are required for the system to operate. Verification codes required for logging into an OpenTable account, or occassionally validating the account during the booking process, are available to the system via the user-configured SMTP_EMAIL (also in .env), which the system accesses using SMTP_PASSWORD which is an app password for accessing the gmail. Therefore, emails received from OpenTable to the users OPENTABLE_EMAIL shall always be forwarded to the SMTP_EMAIL for the system to access. You should always ensure that these values are set and available to you before attempting any booking.
 

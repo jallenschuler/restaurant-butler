@@ -7,20 +7,25 @@ from src.config import load_config
 
 
 class TestConfigImapFallback(unittest.TestCase):
-    def _write_min_config(self, directory: str) -> str:
-        path = os.path.join(directory, "config.yaml")
-        with open(path, "w") as f:
+    def _write_min_config_dir(self, directory: str) -> str:
+        global_path = os.path.join(directory, "global.yaml")
+        sniper_path = os.path.join(directory, "sniper.yaml")
+
+        with open(global_path, "w") as f:
             f.write(
-                "restaurants: []\n"
                 "notifications:\n"
                 "  email:\n"
                 "    enabled: false\n"
             )
-        return path
+
+        with open(sniper_path, "w") as f:
+            f.write("restaurants: []\n")
+
+        return directory
 
     def test_imap_falls_back_to_smtp_when_empty_strings(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            cfg_path = self._write_min_config(td)
+            cfg_path = self._write_min_config_dir(td)
 
             env = {
                 "OPENTABLE_EMAIL": "user@example.com",
@@ -41,7 +46,7 @@ class TestConfigImapFallback(unittest.TestCase):
 
     def test_imap_overrides_are_respected_when_non_empty(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            cfg_path = self._write_min_config(td)
+            cfg_path = self._write_min_config_dir(td)
 
             env = {
                 "OPENTABLE_EMAIL": "user@example.com",

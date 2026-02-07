@@ -1,0 +1,96 @@
+# ═══════════════════════════════════════════════════════════════════════
+# Restaurant butler — Global configuration (applies to all modes)
+# ═══════════════════════════════════════════════════════════════════════
+#
+# This file contains globally-applicable settings that affect:
+#   - snipe mode (midnight restaurant sniping)
+#   - quest mode (`quests/*.yaml`)
+#
+# Snipe restaurants are configured separately in:  `config/sniper.yaml`
+# Quest YAML schema + examples are documented in:  `quests/README.md`
+#
+
+# ── Notifications ─────────────────────────────────────────────────────
+#
+# notifications.email:
+#   enabled           (boolean, default: true)
+#   smtp_host         (string,  default: "smtp.gmail.com")
+#   smtp_port         (integer, default: 587)
+#   recipient         (string)  — override via NOTIFICATION_EMAIL in .env
+#
+# SMTP credentials (SMTP_EMAIL, smtp_password) are set exclusively
+# via SMTP_EMAIL and SMTP_PASSWORD in the .env file.
+
+notifications:
+  email:
+    enabled: true
+    smtp_host: "smtp.gmail.com"
+    smtp_port: 587
+    recipient: ""  # set via NOTIFICATION_EMAIL in .env
+
+
+# ── Global blackout dates (applies to *all* bookings) ─────────────────
+#
+# blackouts: (list, optional)
+#   Dates or inclusive date-ranges where the butler must **never book**
+#   a reservation — regardless of whether it matches snipe-mode criteria
+#   or a quest’s date/time window.
+#
+#   Supported entry formats (repeatable):
+#     - Single ISO date:
+#         - 2026-03-08
+#     - Range as mapping:
+#         - start: 2026-03-08
+#           end: 2026-03-14
+#     - Range as 2-item list:
+#         - [2026-03-20, 2026-03-21]
+#
+#   Ranges are **inclusive** of both start and end.
+#
+# Example (commented out — uncomment to use):
+#
+# blackouts:
+#   - 2026-03-08
+#   - start: 2026-03-09
+#     end: 2026-03-14
+#   - [2026-03-20, 2026-03-21]
+
+blackouts:
+  - [2026-02-23, 2026-02-27]
+
+
+# ── Environment variables (.env) ─────────────────────────────────────
+#
+# The following variables are set in the .env file (NOT here).
+#
+# ── OpenTable account ─────────────────────────────────────────────
+# OPENTABLE_EMAIL       Email address for your OpenTable account (where OTP is sent).
+#                       Configure Gmail forwarding from OPENTABLE_EMAIL → SMTP_EMAIL.
+#
+# OTP email retrieval happens via IMAP on the *forwarded-to inbox*.
+# By default, the bot reads OTP emails from the SMTP_EMAIL inbox using
+# SMTP_PASSWORD (a Gmail app password). Use IMAP_* only to override that.
+#
+# IMAP_HOST             IMAP server for OTP inbox (default: imap.gmail.com).
+# IMAP_USER             IMAP username for OTP inbox (default: SMTP_EMAIL).
+# IMAP_PASSWORD         IMAP password / app password (default: SMTP_PASSWORD).
+#
+# ── SMTP (notifications) ─────────────────────────────────────────
+# SMTP_EMAIL            Gmail address used to send notifications (and default OTP inbox).
+# SMTP_PASSWORD         Gmail app password for the SMTP/IMAP account.
+# NOTIFICATION_EMAIL    Email to receive booking notifications.
+#
+# ── Phone number ────────────────────────────────────────────────
+# PHONE_NUMBER          Phone number to provide when OpenTable asks for one during booking.
+#
+# ── Credit card (form filling) ──────────────────────────────────
+# These are used ONLY when OpenTable presents a raw credit card form instead of using
+# a card saved on file.
+#
+# CC_NUMBER             Full credit card number (digits only).
+# CC_EXP_MONTH          Expiration month, 2 digits (e.g. "03").
+# CC_EXP_YEAR           Expiration year, 4 digits (e.g. "2028").
+# CC_CVV                Card security code (3 or 4 digits).
+# CC_NAME               Cardholder name as it appears on the card.
+# CC_ZIP                Billing ZIP / postal code.
+
