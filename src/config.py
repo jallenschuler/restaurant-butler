@@ -1,0 +1,212 @@
+"""Configuration loading from YAML config and environment variables."""
+
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Optional
+
+import yaml
+from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
+
+
+def _normalize_time(t: str) -> str:
+    """Convert a time string to 24-hour HH:MM format.
+
+    Accepts both ``"5:30 PM"`` / ``"7:00 pm"`` (12-hour) and ``"17:30"``
+    (24-hour) styles so the config file stays human-readable while the
+    rest of the codebase always works with 24-hour strings.
+    """
+    t = t.strip()
+    # Already 24-hour (e.g. "17:30")
+    if "am" not in t.lower() and "pm" not in t.lower():
+        return t
+    # Parse 12-hour → 24-hour
+    for fmt in ("%I:%M %p", "%I:%M%p"):
+        try:
+            return datetime.strptime(t, fmt).strftime("%H:%M")
+        except ValueError:
+            continue
+    raise ValueError(f"Unrecognised time format: {t!r}")
+
+
+@dataclass
+class RestaurantConfig:
+    name: str
+    url: str
+    advance_days: int = 42
+    time_preferences: list[str] = field(default_factory=lambda: ["5:30 PM", "7:00 PM", "8:30 PM"])
+    day_preferences: list[str] = field(
+        default_factory=lambda: ["thursday", "friday", "saturday"]
+    )
+    party_size: int = 2
+    max_per_week: int = 1
+    max_per_month: int = 2
+    min_days_between: int = 5
+    requires_credit_card: bool = False
+    seating_preference: str = ""  # e.g. "Bar Seating", "Patio", "Communal Seating"
+
+    def __post_init__(self) -> None:
+        # Normalise time preferences to 24-hour format for internal use
+        self.time_preferences = [_normalize_time(t) for t in self.time_preferences]
+
+
+@dataclass
+class EmailConfig:
+    enabled: bool = True
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    recipient: str = ""
+
+
+@dataclass
+class OpenTableCredentials:
+    email: str = ""
+    # IMAP credentials to read the OTP code (OpenTable is passwordless now)
+    imap_host: str = "imap.gmail.com"
+    imap_user: str = ""  # defaults to OPENTABLE_EMAIL
+    imap_password: str = ""  # Gmail app password for IMAP access
+
+    # Phone number (used when OpenTable asks for one during booking)
+    phone_number: str = ""
+
+    # Credit card details (used when OpenTable shows a raw CC form
+    # instead of using a card already on file)
+    cc_number: str = ""
+    cc_exp_month: str = ""   # e.g. "03"
+    cc_exp_year: str = ""    # e.g. "2028"
+    cc_cvv: str = ""
+    cc_name: str = ""        # cardholder name
+    cc_zip: str = ""         # billing ZIP code
+
+
+@dataclass
+class AppConfig:
+    restaurants: list[RestaurantConfig] = field(default_factory=list)
+    email: EmailConfig = field(default_factory=EmailConfig)
+    credentials: OpenTableCredentials = field(default_factory=OpenTableCredentials)
+    data_dir: Path = Path("data")
+    log_dir: Path = Path("logs")
+    session_dir: Path = Path("data/sessions")
+    dry_run: bool = False
+    headed: bool = False
+
+
+def load_config(
+    config_path: str = "config/config.yaml",
+    env_path: Optional[str] = None,
+) -> AppConfig:
+    """Load configuration from YAML file and environment variables.
+
+    Environment variables override YAML values for credentials and secrets.
+    """
+    # Load .env file if it exists
+    if env_path:
+        load_dotenv(env_path)
+    else:
+        load_dotenv()  # loads from .env in cwd by default
+
+    # Load YAML config
+    config_file = Path(config_path)
+    if not config_file.exists():
+        raise FileNotFoundError(f"Config file not found: {config_path}")
+
+    with open(config_file) as f:
+        raw = yaml.safe_load(f)
+
+    # Parse restaurants
+    restaurants = []
+    for r in raw.get("restaurants", []):
+        restaurants.append(RestaurantConfig(**r))
+
+    # Parse email config from YAML, then override with env vars
+    email_raw = raw.get("notifications", {}).get("email", {})
+    email = EmailConfig(
+        enabled=email_raw.get("enabled", True),
+        smtp_host=email_raw.get("smtp_host", "smtp.gmail.com"),
+        smtp_port=email_raw.get("smtp_port", 587),
+        smtp_user=os.getenv("SMTP_USER", email_raw.get("smtp_user", "")),
+        smtp_password=os.getenv("SMTP_PASSWORD", email_raw.get("smtp_password", "")),
+        recipient=os.getenv(
+            "NOTIFICATION_EMAIL", email_raw.get("recipient", "")
+        ),
+    )
+
+    # OpenTable credentials
+    ot_email = os.getenv("OPENTABLE_EMAIL", "")
+
+    # IMAP is used to read OTP verification emails.  The user forwards
+    # OpenTable emails from their OT account to the SMTP/notifications
+    # Gmail account, so IMAP defaults to the SMTP credentials.
+    smtp_user = os.getenv("SMTP_USER", "")
+    smtp_pass = os.getenv("SMTP_PASSWORD", "")
+
+    credentials = OpenTableCredentials(
+        email=ot_email,
+        imap_host=os.getenv("IMAP_HOST", "imap.gmail.com"),
+        imap_user=os.getenv("IMAP_USER", smtp_user),
+        imap_password=os.getenv("IMAP_PASSWORD", smtp_pass),
+        phone_number=os.getenv("PHONE_NUMBER", ""),
+        cc_number=os.getenv("CC_NUMBER", ""),
+        cc_exp_month=os.getenv("CC_EXP_MONTH", ""),
+        cc_exp_year=os.getenv("CC_EXP_YEAR", ""),
+        cc_cvv=os.getenv("CC_CVV", ""),
+        cc_name=os.getenv("CC_NAME", ""),
+        cc_zip=os.getenv("CC_ZIP", ""),
+    )
+
+    app = AppConfig(
+        restaurants=restaurants,
+        email=email,
+        credentials=credentials,
+    )
+
+    # ── Log loaded configuration summary ──────────────────────────────
+    logger.info("Configuration loaded from %s", config_path)
+    logger.info("  Restaurants: %d configured", len(restaurants))
+    for r in restaurants:
+        logger.info(
+            "    • %s  advance=%dd  party=%d  times=%s  days=%s",
+            r.name, r.advance_days, r.party_size,
+            r.time_preferences, r.day_preferences,
+        )
+        logger.info(
+            "      constraints: max %d/week, max %d/month, min %d days between",
+            r.max_per_week, r.max_per_month, r.min_days_between,
+        )
+        if r.requires_credit_card:
+            logger.info("      requires credit card hold: yes")
+    logger.info(
+        "  Notifications: %s (recipient=%s)",
+        "enabled" if email.enabled else "disabled",
+        email.recipient or "(not set)",
+    )
+    logger.info(
+        "  OpenTable account: %s",
+        credentials.email or "(OPENTABLE_EMAIL not set)",
+    )
+    logger.info(
+        "  IMAP: user=%s host=%s (password %s)",
+        credentials.imap_user or "(not set)",
+        credentials.imap_host,
+        "set" if credentials.imap_password else "NOT set",
+    )
+    logger.info(
+        "  Phone: %s",
+        credentials.phone_number or "(PHONE_NUMBER not set)",
+    )
+    logger.info(
+        "  Credit card: %s (name %s, zip %s)",
+        f"****{credentials.cc_number[-4:]}" if len(credentials.cc_number) >= 4 else "(CC_NUMBER not set)",
+        "set" if credentials.cc_name else "NOT set",
+        "set" if credentials.cc_zip else "NOT set",
+    )
+
+    return app

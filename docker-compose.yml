@@ -1,0 +1,13 @@
+services:
+  booker:
+    build: .
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./config:/app/config
+      - ./quests:/app/quests
+    environment:
+      - TZ=America/Chicago
+    restart: unless-stopped
+    stop_grace_period: 30s
