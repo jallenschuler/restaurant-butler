@@ -1,0 +1,40 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data (mounted as volumes at runtime)
+data/
+logs/
+
+# Git
+.git/
+.gitignore
+
+# Documentation (not needed in image)
+docs/
+*.md
+!requirements.txt
+LICENSE
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# GitHub
+.github/
+
+# Systemd (host-only)
+systemd/
+
+# Quest user data (mounted as volume at runtime)
+quests/

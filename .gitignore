@@ -1,7 +1,23 @@
+# Secrets / credentials
 .env
+
+# Runtime data
 data/
 logs/
+
+# Python
 __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+
+# Editor swap files
+*.swp
+*.swo
+*~
+
+# Quest YAML files (contain personal booking data)
+quests/*.yaml
+!quests/example-quest.yaml
+quests/completed/
+quests/expired/

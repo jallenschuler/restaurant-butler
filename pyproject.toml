@@ -1,0 +1,17 @@
+[project]
+name = "restaurant-butler"
+version = "1.0.0"
+description = "Automated OpenTable reservation daemon — snipes advance-release slots and fulfills ad-hoc booking quests around the clock."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+keywords = ["opentable", "reservations", "automation", "playwright", "docker"]
+
+dependencies = [
+    "playwright==1.49.1",
+    "pyyaml==6.0.2",
+    "python-dotenv==1.0.1",
+]
+
+[project.urls]
+Repository = "https://github.com/schuler/restaurant-butler"

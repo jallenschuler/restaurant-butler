@@ -1,127 +1,168 @@
-# restaurant-butler
+# Restaurant Butler
 
-Restaurant Butler is a long-running daemon that runs in Docker and continuously searches for (and can book) OpenTable reservations based on either:
+Automated OpenTable reservation daemon -- snipes advance-release slots at midnight and fulfills ad-hoc booking quests around the clock.
 
-- `config/sniper.yaml` + `config/global.yaml` (restaurant “snipe” mode + global settings)
-- `quests/*.yaml` (quest mode — ad-hoc booking requests)
+Runs in Docker as a long-lived **systemd user service**. Handles login, OTP verification, availability polling, booking, and email notifications -- fully unattended.
 
-It’s designed to run 24/7 as a **systemd user service**.
+## Features
 
-## Example (a quest)
+- **Snipe mode** -- targets restaurants that release reservations on a fixed advance window (e.g. 42 days out). Fires at midnight to grab newly opened slots.
+- **Quest mode** -- ad-hoc booking requests defined in simple YAML files. Polls for availability on a configurable interval until a match is found and booked.
+- **Restaurant catalogs** -- maintain a `catalogs/<city>.yaml` file of your favorite restaurants and reference them by short ID across quests and snipes.
+- **Automated OTP handling** -- reads OpenTable one-time verification codes via IMAP so the daemon can log in and verify bookings without manual intervention.
+- **Email notifications** -- sends booking confirmations and failure alerts via Gmail SMTP.
+- **Booking constraints** -- per-restaurant caps (max per week / month, minimum days between) prevent over-booking.
+- **Global blackout dates** -- block all bookings during vacations or other do-not-book windows.
+- **Garbage collection** -- automatic cleanup of old screenshots, logs, and database history to prevent disk fill.
+- **Quest CLI** -- manage quests from the command line (`quest add`, `quest list`, `quest cancel`).
 
-Make me a reservation for 3 anytime Feb 21-28th at any of these specified restaurants, anytime between 5 and 8:30 PM. Email me when you succeed.
+## How It Works
 
 ```
-description: "Dinner for 3 sometime this particular week, at any of these 3 restaurants"
-party_size: 3
+                        ┌──────────────────────────────┐
+                        │     Restaurant Butler         │
+                        │         (daemon)              │
+                        ├───────────┬──────────────────┤
+                        │ Snipe Mode│   Quest Mode     │
+                        │ (midnight)│   (polling)      │
+                        └─────┬─────┴────────┬─────────┘
+                              │              │
+                              ▼              ▼
+                     ┌────────────────────────────────┐
+                     │   Playwright (headless Firefox) │
+                     │   ─ OpenTable login (OTP/IMAP)  │
+                     │   ─ Availability search         │
+                     │   ─ Booking + confirmation      │
+                     └────────────┬───────────────────┘
+                                  │
+                    ┌─────────────┼─────────────┐
+                    ▼             ▼              ▼
+              ┌──────────┐ ┌──────────┐  ┌─────────────┐
+              │ SQLite DB│ │  Email   │  │ Screenshots │
+              │ (state)  │ │ (notify) │  │  (debug)    │
+              └──────────┘ └──────────┘  └─────────────┘
+```
 
-# Restaurants are checked in preference order.
+The daemon runs inside a Docker container. **Snipe mode** fires at midnight to target the newly opened date on restaurants with fixed advance-release windows. **Quest mode** polls on a configurable interval (e.g. every 5 minutes) to find any availability matching your criteria. Both modes use Playwright with headless Firefox to automate the full OpenTable booking flow, including passwordless OTP login via IMAP.
+
+## Quick Examples
+
+**Quest** -- find a dinner reservation for 2 at any of three restaurants, any evening next week:
+
+```yaml
+description: "Dinner for 2, any evening next week"
+party_size: 2
 restaurants:
-  - ref: "kase-x-noko"
   - ref: "rolf-and-daughters"
-    seating_preference: "Bar Seating"  # optional (overrides catalog default)
+    seating_preference: "Bar Seating"
   - ref: "urban-grub"
+  - ref: "the-optimist"
 dates:
-  - [2026-02-21, 2026-02-28]
+  - [2026-04-06, 2026-04-12]
 time_range: ["5:00 PM", "8:30 PM"]
-poll_interval_minutes: 5 # How often to re-check availability.
-expires: 2026-03-01 # Optional: stop searching after this date.
+poll_interval_minutes: 5
+expires: 2026-04-13
 notify: true
 ```
-The above checks for an opening meeting these conditions every 5 minutes, 24/7.
 
-`Snipe mode` - at midnight check for a reservation opening X number of days out for specific restaurant. Very useful for advance release, always-booked, restaurants:
+**Snipe** -- at midnight, grab the newly opened slot 6 weeks out at a hard-to-book restaurant:
 
-```
+```yaml
 restaurants:
-  - ref: "kase-x-noko"
+  - ref: "your-restaurant-id"
     advance_days: 42
     time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
-    day_preferences: ["thursday", "friday", "saturday", "sunday", "monday"]
-    party_size: 4
-    max_per_week: 2
-    max_per_month: 4
-    min_days_between: 3
+    day_preferences: ["thursday", "friday", "saturday"]
+    party_size: 2
+    max_per_week: 1
+    max_per_month: 2
+    min_days_between: 5
     requires_credit_card: true
 ```
-
-The above runs at midnight on Thurs, Fri, Sat, Sun, and Mon, and attempts to book Kase X Noko reservation for 6 weeks out.
 
 ## Prerequisites
 
 - Docker + Docker Compose (`docker compose ...`)
-- A working OpenTable account (`OPENTABLE_EMAIL`)
+- A working OpenTable account
 - A Gmail account + **Gmail App Password** for the bot to:
   - send notification emails (SMTP)
   - read forwarded OpenTable verification-code emails (IMAP)
 
 ## Setup
 
-1. **Clone**
+### 1. Clone
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/schuler/restaurant-butler.git
 cd restaurant-butler
 ```
 
-2. **Create `.env`**
+### 2. Create `.env`
 
-Create an untracked `.env` file in the repo root (Docker Compose reads it via `env_file: .env`).
+Copy the example and fill in your credentials:
 
-Tip: you can start from the tracked `.env.example`, but note that OpenTable is passwordless (so `OPENTABLE_PASSWORD` is not used) and OTP retrieval is typically done by forwarding OpenTable emails to the `SMTP_EMAIL` inbox (see below).
+```bash
+cp .env.example .env
+# Edit .env with your values
+```
 
-Minimum variables:
+Minimum required variables:
 
-- `OPENTABLE_EMAIL`: your OpenTable login email
-- `SMTP_EMAIL`: the Gmail inbox the bot will use
-- `SMTP_PASSWORD`: Gmail App Password for `SMTP_EMAIL`
-- `NOTIFICATION_EMAIL`: where you want notifications sent
+| Variable | Description |
+|---|---|
+| `OPENTABLE_EMAIL` | Your OpenTable login email |
+| `SMTP_EMAIL` | Gmail address used by the bot (SMTP + IMAP) |
+| `SMTP_PASSWORD` | Gmail App Password for `SMTP_EMAIL` |
+| `NOTIFICATION_EMAIL` | Where to receive booking notifications |
 
-Optional overrides:
+See `.env.example` for the full list of optional variables (IMAP overrides, credit card, phone).
 
-- `IMAP_HOST`, `IMAP_USER`, `IMAP_PASSWORD`: only if the OTP-reading IMAP inbox is different from `SMTP_EMAIL` (defaults are described in `config/global.yaml`)
+### 3. Configure email forwarding (OTP codes)
 
-3. **Configure email forwarding (OTP codes)**
+OpenTable uses passwordless login via emailed one-time codes. The bot reads these codes via IMAP.
 
-OpenTable is passwordless and sends one-time codes by email. The bot reads those codes via IMAP.
+1. Set up a Gmail forwarding rule: **`OPENTABLE_EMAIL` -> `SMTP_EMAIL`**
+2. Enable IMAP access on the `SMTP_EMAIL` mailbox
+3. Create a Gmail App Password for `SMTP_EMAIL` (this becomes `SMTP_PASSWORD`)
 
-- Configure Gmail to forward OpenTable emails from **`OPENTABLE_EMAIL` → `SMTP_EMAIL`**
-- Ensure IMAP access is enabled for the **`SMTP_EMAIL`** mailbox and you’ve created an App Password (`SMTP_PASSWORD`)
+### 4. Configure restaurants / quests
 
-4. **Configure restaurants / quests**
+- Edit `config/sniper.yaml` to add snipe-mode restaurants
+- Edit `config/global.yaml` for global settings (notifications, blackouts, retention)
+- Optionally maintain restaurant catalogs in `catalogs/<city>.yaml` and reference them by `ref:` ID
+- Add quest YAML files under `quests/` (copy `quests/example-quest.yaml` as a starting point)
 
-- Edit `config/sniper.yaml` (snipe restaurants) and `config/global.yaml` (global settings)
-- (Optional) Maintain restaurant catalogs under `catalogs/<city>.yaml` and reference them via `ref:` in quests/snipes to avoid copy/pasting URLs.
-- Or add quests under `quests/` (see examples in the config file, or run the quest CLI).
-  - `quests/example-quest.yaml` is a **template** and is **ignored by the daemon** — copy it to a new filename for a real quest.
+Full quest YAML schema is documented in `quests/README.md`.
 
-5. **(Recommended) Configure retention (garbage collection)**
+### 5. (Recommended) Configure retention
 
-The daemon writes debug screenshots and daily log files. To avoid filling disk, configure `retention:` in `config/global.yaml` (defaults are included in that file).
+The daemon writes debug screenshots and daily log files. Configure cleanup thresholds in the `retention:` block of `config/global.yaml` to prevent disk fill. Sensible defaults are included.
 
-## Run locally (foreground)
+## Usage
+
+### Run locally (foreground)
 
 ```bash
 docker compose up --build butler
 ```
 
-Stop:
+Stop with:
 
 ```bash
 docker compose down
 ```
 
-## Install as a systemd user service (recommended)
+### Install as a systemd user service (recommended)
 
-Modify `systemd/restaurant-booker.service` file `WorkingDirectory=` to contain the absolute path to this repo.
+1. Edit `systemd/restaurant-butler.service` and set `WorkingDirectory=` to the absolute path of this repo.
 
-Then, from the repo root:
+2. Run the installer:
 
 ```bash
 ./systemd/install.sh
 ```
 
-Useful commands:
+3. Useful commands:
 
 ```bash
 systemctl --user status restaurant-butler.service
@@ -129,15 +170,15 @@ systemctl --user restart restaurant-butler.service
 journalctl --user -u restaurant-butler.service -f
 ```
 
-To keep it running after logout:
+4. To keep the service running after logout:
 
 ```bash
 loginctl enable-linger $(whoami)
 ```
 
-## Quest CLI
+### Quest CLI
 
-The container entrypoint supports a quest management CLI:
+Manage quests from the command line:
 
 ```bash
 docker compose run --rm butler quest add --help
@@ -145,37 +186,68 @@ docker compose run --rm butler quest list
 docker compose run --rm butler quest cancel <quest-name>
 ```
 
-Note: `example-quest` is reserved for the template file and is ignored by the daemon.
+> `example-quest` is reserved for the template file and is always ignored by the daemon.
 
-Quest YAML format + options are documented in `quests/README.md` (and `quests/example-quest.yaml`).
+### Global blackout dates
 
-## Global blackout dates (vacations / do-not-book windows)
-
-You can configure **global blackout dates** in `config/global.yaml` so the butler will **never book** reservations on those days — even if they match a restaurant’s snipe criteria or a quest’s date window.
-
-Example:
+Configure **blackout dates** in `config/global.yaml` to prevent bookings during vacations or other windows:
 
 ```yaml
 blackouts:
-  - 2026-03-08
-  - start: 2026-03-09
-    end: 2026-03-14
+  - 2026-12-24
+  - start: 2026-12-31
+    end: 2027-01-02
 ```
 
-Blackouts are **inclusive** and support multiple individual days and/or ranges.
+Blackouts are **inclusive** and support individual dates, date ranges, and list-style ranges.
 
 ## Testing
 
-Unit tests are run via Python `unittest` **inside Docker** (so dependencies match the runtime image).
-
-If the systemd service is running, stop it first so you don’t run two containers against the same mounted `data/` and `logs/`:
+Unit tests run inside Docker to match the runtime environment:
 
 ```bash
+# Stop the systemd service first (if running) to avoid container conflicts
 systemctl --user stop restaurant-butler.service
-```
 
-Run tests:
-
-```bash
+# Run tests
 docker compose run --rm --build --entrypoint python butler -m unittest discover -s tests -p 'test_*.py'
 ```
+
+## Project Structure
+
+```
+restaurant-butler/
+├── src/                    # Python source code
+│   ├── main.py             # Daemon entry point & orchestration
+│   ├── config.py           # Configuration loading
+│   ├── quest.py            # Quest data model & parsing
+│   ├── quest_cli.py        # Quest management CLI
+│   ├── quest_scanner.py    # Quest availability scanning
+│   ├── scheduler.py        # Job scheduling logic
+│   ├── state.py            # SQLite state management
+│   ├── catalogs.py         # Restaurant catalog loading
+│   ├── imap_otp.py         # IMAP OTP code retrieval
+│   ├── maintenance.py      # Garbage collection
+│   ├── notifications.py    # Email notifications
+│   └── opentable/          # OpenTable browser automation
+│       ├── auth.py         # Authentication & login
+│       ├── booking.py      # Booking flow
+│       ├── browser.py      # Playwright browser management
+│       └── reservations.py # Reservation scraping
+├── config/                 # YAML configuration
+│   ├── global.yaml         # Global settings (notifications, blackouts, retention)
+│   └── sniper.yaml         # Snipe-mode restaurant entries
+├── catalogs/               # Restaurant catalog files
+├── quests/                 # Quest YAML files (user-managed, gitignored)
+│   ├── example-quest.yaml  # Template / reference
+│   └── README.md           # Quest YAML schema documentation
+├── tests/                  # Unit tests
+├── systemd/                # Systemd service files & installer
+├── Dockerfile
+├── docker-compose.yml
+└── .env.example            # Environment variable template
+```
+
+## License
+
+[MIT](LICENSE)

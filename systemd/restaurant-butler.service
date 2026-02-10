@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Adjust this path to where you cloned the repo
-WorkingDirectory=/home/schuler/code/schuler/restaurant-butler
+# !! Adjust this path to where you cloned the repo !!
+WorkingDirectory=/path/to/restaurant-butler
 ExecStart=/usr/bin/docker compose up --build butler
 ExecStop=/usr/bin/docker compose down
 TimeoutStartSec=600

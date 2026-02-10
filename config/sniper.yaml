@@ -87,14 +87,15 @@
 #     seating_preference: "Bar Seating"   # optional
 #     requires_credit_card: true
 
-restaurants:
-  - ref: "kase-x-noko"
-    advance_days: 42
-    time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
-    day_preferences: ["thursday", "friday", "saturday", "sunday", "monday"]
-    party_size: 4
-    max_per_week: 2
-    max_per_month: 4
-    min_days_between: 3
-    requires_credit_card: true
+restaurants: []
+  # - ref: "your-restaurant-id"   # from catalogs/<city>.yaml
+  #   advance_days: 42
+  #   time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
+  #   day_preferences: ["thursday", "friday", "saturday"]
+  #   party_size: 2
+  #   max_per_week: 1
+  #   max_per_month: 2
+  #   min_days_between: 5
+  #   seating_preference: "Bar Seating"   # optional
+  #   requires_credit_card: true
 
