@@ -113,7 +113,9 @@ docker compose down
 
 ## Install as a systemd user service (recommended)
 
-From the repo root:
+Modify `systemd/restaurant-booker.service` file `WorkingDirectory=` to contain the absolute path to this repo.
+
+Then, from the repo root:
 
 ```bash
 ./systemd/install.sh
