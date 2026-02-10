@@ -34,6 +34,7 @@ from .scheduler import (
     compute_next_midnight,
 )
 from .state import StateDB
+from .maintenance import run_garbage_collection
 
 logger = logging.getLogger("restaurant_butler")
 
@@ -619,9 +620,19 @@ async def run_daemon(config: AppConfig) -> None:
     db = StateDB(config.data_dir / "butler.db")
     db.connect()
     notifier = EmailNotifier(config.email)
+    last_gc_day: Optional[date] = None
 
     try:
         while not _shutdown_event.is_set():
+            # ── Maintenance / GC (once per day) ───────────────────
+            today = now_cst().date()
+            if last_gc_day != today:
+                try:
+                    run_garbage_collection(config, db)
+                except Exception:
+                    logger.exception("Garbage collection failed (continuing)")
+                last_gc_day = today
+
             # ── Plan snipe jobs ───────────────────────────────────
             snipe_jobs = plan_jobs(config, horizon_days=7)
 

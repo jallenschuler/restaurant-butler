@@ -325,14 +325,24 @@ async def _classify_page_state(page: Page) -> str:
         ``"sold_out"``      – within window but no online availability
         ``"available"``     – time slots are shown / selectable
     """
-    body = (await page.inner_text("body")).lower()
+    async def _read_body() -> str:
+        body_raw = (await page.inner_text("body")).lower()
+        return re.sub(r"\s+", " ", body_raw).strip()
+
+    body = await _read_body()
 
     # OpenTable uses a curly apostrophe (U+2019), so we match a substring
     # that avoids the apostrophe character entirely.
     if "t take online reservations that far in advance" in body:
         logger.info("Page state: BEYOND_WINDOW — date is past the booking window")
         return "beyond_window"
-    if "no online availability within" in body:
+    # SOLD_OUT banner (target restaurant). OpenTable sometimes also renders
+    # recommended restaurants with their own slot lists on the same page, so
+    # we must treat this banner as authoritative.
+    if (
+        "no online availability within" in body
+        or re.search(r"at the moment,?\s+there.?s\s+no online availability", body)
+    ):
         logger.info("Page state: SOLD_OUT — no online availability at this time")
         return "sold_out"
 
@@ -353,6 +363,19 @@ async def _classify_page_state(page: Page) -> str:
             slot_list_count,
         )
         await page.wait_for_timeout(5000)
+
+        # Re-check SOLD_OUT / BEYOND_WINDOW banners after JS render completes.
+        body = await _read_body()
+        if "t take online reservations that far in advance" in body:
+            logger.info("Page state: BEYOND_WINDOW — date is past the booking window")
+            return "beyond_window"
+        if (
+            "no online availability within" in body
+            or re.search(r"at the moment,?\s+there.?s\s+no online availability", body)
+        ):
+            logger.info("Page state: SOLD_OUT — no online availability at this time")
+            return "sold_out"
+
         actual_time_slots = await _count_real_slot_buttons(page)
         if actual_time_slots > 0:
             logger.info("Page state: AVAILABLE — %d bookable slot button(s) after retry", actual_time_slots)
@@ -361,7 +384,35 @@ async def _classify_page_state(page: Page) -> str:
         return "sold_out"
 
     # No error text AND no slots — unknown state, assume available
-    logger.info("Page state: AVAILABLE (inferred) — no error markers and no slot container")
+    logger.info(
+        "Page state: AVAILABLE (inferred) — no error markers and no slot container "
+        "(waiting 2 s and re-checking for sold-out banners)"
+    )
+    await page.wait_for_timeout(2000)
+
+    body = await _read_body()
+    if "t take online reservations that far in advance" in body:
+        logger.info("Page state: BEYOND_WINDOW — date is past the booking window")
+        return "beyond_window"
+    if (
+        "no online availability within" in body
+        or re.search(r"at the moment,?\s+there.?s\s+no online availability", body)
+    ):
+        logger.info("Page state: SOLD_OUT — no online availability at this time")
+        return "sold_out"
+
+    # If slots/widgets appeared during the wait, classify again.
+    actual_time_slots = await _count_real_slot_buttons(page)
+    if actual_time_slots > 0:
+        logger.info("Page state: AVAILABLE — %d bookable slot button(s) after re-check", actual_time_slots)
+        return "available"
+
+    slot_list_count = await slot_list.count()
+    if slot_list_count > 0:
+        logger.info("Page state: SOLD_OUT — slot container present but no bookable slots")
+        return "sold_out"
+
+    logger.info("Page state: AVAILABLE (inferred) — still no markers/slots after re-check")
     return "available"
 
 

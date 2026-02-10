@@ -59,6 +59,36 @@ blackouts:
   - [2026-02-23, 2026-02-27]
 
 
+# ── Retention / garbage collection (prevent disk fill) ────────────────
+#
+# The daemon writes:
+#   - debug screenshots → `data/screenshots/`
+#   - daily logs → `logs/butler-YYYY-MM-DD.log`
+#   - history tables in `data/butler.db` (attempts + quest checks)
+#
+# These can grow indefinitely. The daemon runs garbage collection **once per day**
+# (at the start of a planning loop) using the policy below.
+#
+# Notes:
+#   - Bookings are NOT pruned (constraints rely on them).
+#   - Setting a value to `null` disables that pruning rule.
+#
+# Recommended defaults:
+retention:
+  screenshots:
+    keep_days: 7      # keep screenshots newer than this many days
+    keep_last: 500    # always keep at most this many most-recent screenshots
+  logs:
+    keep_days: 30     # keep daily log files for ~1 month
+    keep_last: null   # optionally cap number of log files (e.g. 60)
+  db:
+    attempts_keep_days: 180
+    quest_checks_keep_days: 180
+  quests:
+    completed_keep_days: null   # optional: prune old quest YAML files
+    expired_keep_days: null
+
+
 # ── Environment variables (.env) ─────────────────────────────────────
 #
 # The following variables are set in the .env file (NOT here).

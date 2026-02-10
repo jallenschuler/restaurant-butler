@@ -313,6 +313,21 @@ class StateDB:
             f" ({error_message})" if error_message else "",
         )
 
+    def prune_attempts(self, keep_days: int) -> int:
+        """Delete attempt history older than *keep_days* days. Returns rows deleted."""
+        if keep_days <= 0:
+            return 0
+        cutoff = (datetime.now() - timedelta(days=keep_days)).isoformat()
+        cur = self.conn.execute(
+            "DELETE FROM attempts WHERE attempted_at < ?",
+            (cutoff,),
+        )
+        self.conn.commit()
+        deleted = cur.rowcount or 0
+        if deleted:
+            logger.info("Pruned %d attempt history row(s) older than %d days", deleted, keep_days)
+        return deleted
+
     def get_recent_attempts(
         self, restaurant: str, limit: int = 20
     ) -> list[sqlite3.Row]:
@@ -358,6 +373,21 @@ class StateDB:
             quest_id, restaurant, target_date, result,
             f" (booked {booked_time})" if booked_time else "",
         )
+
+    def prune_quest_checks(self, keep_days: int) -> int:
+        """Delete quest check history older than *keep_days* days. Returns rows deleted."""
+        if keep_days <= 0:
+            return 0
+        cutoff = (datetime.now() - timedelta(days=keep_days)).isoformat()
+        cur = self.conn.execute(
+            "DELETE FROM quest_checks WHERE checked_at < ?",
+            (cutoff,),
+        )
+        self.conn.commit()
+        deleted = cur.rowcount or 0
+        if deleted:
+            logger.info("Pruned %d quest check history row(s) older than %d days", deleted, keep_days)
+        return deleted
 
     def get_last_quest_check(self, quest_id: str) -> Optional[datetime]:
         """Return the timestamp of the last check for a quest, or None."""

@@ -7,6 +7,46 @@ Restaurant Butler is a long-running daemon that runs in Docker and continuously 
 
 It’s designed to run 24/7 as a **systemd user service**.
 
+## Example (a quest)
+
+Make me a reservation for 3 anytime Feb 21-28th at any of these specified restaurants, anytime between 5 and 8:30 PM. Email me when you succeed.
+
+```
+description: "Dinner for 3 sometime this particular week, at any of these 3 restaurants"
+party_size: 3
+
+# Restaurants are checked in preference order.
+restaurants:
+  - ref: "kase-x-noko"
+  - ref: "rolf-and-daughters"
+    seating_preference: "Bar Seating"  # optional (overrides catalog default)
+  - ref: "urban-grub"
+dates:
+  - [2026-02-21, 2026-02-28]
+time_range: ["5:00 PM", "8:30 PM"]
+poll_interval_minutes: 5 # How often to re-check availability.
+expires: 2026-03-01 # Optional: stop searching after this date.
+notify: true
+```
+The above checks for an opening meeting these conditions every 5 minutes, 24/7.
+
+`Snipe mode` - at midnight check for a reservation opening X number of days out for specific restaurant. Very useful for advance release, always-booked, restaurants:
+
+```
+restaurants:
+  - ref: "kase-x-noko"
+    advance_days: 42
+    time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
+    day_preferences: ["thursday", "friday", "saturday", "sunday", "monday"]
+    party_size: 4
+    max_per_week: 2
+    max_per_month: 4
+    min_days_between: 3
+    requires_credit_card: true
+```
+
+The above runs at midnight on Thurs, Fri, Sat, Sun, and Mon, and attempts to book Kase X Noko reservation for 6 weeks out.
+
 ## Prerequisites
 
 - Docker + Docker Compose (`docker compose ...`)
@@ -54,6 +94,10 @@ OpenTable is passwordless and sends one-time codes by email. The bot reads those
 - (Optional) Maintain restaurant catalogs under `catalogs/<city>.yaml` and reference them via `ref:` in quests/snipes to avoid copy/pasting URLs.
 - Or add quests under `quests/` (see examples in the config file, or run the quest CLI).
   - `quests/example-quest.yaml` is a **template** and is **ignored by the daemon** — copy it to a new filename for a real quest.
+
+5. **(Recommended) Configure retention (garbage collection)**
+
+The daemon writes debug screenshots and daily log files. To avoid filling disk, configure `retention:` in `config/global.yaml` (defaults are included in that file).
 
 ## Run locally (foreground)
 

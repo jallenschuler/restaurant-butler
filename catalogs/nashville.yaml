@@ -33,3 +33,6 @@ restaurants:
     name: "Urban Grub"
     url: "https://www.opentable.com/r/urban-grub-nashville"
 
+  - id: "patterson-house"
+    name: "The Patterson House"
+    url: "https://www.opentable.com/r/the-patterson-house-nashville"

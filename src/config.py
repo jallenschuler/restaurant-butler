@@ -173,11 +173,99 @@ class BlackoutConfig:
 
 
 @dataclass
+class RetentionConfig:
+    """Retention / garbage collection policy (debug artifacts + history).
+
+    This prevents unbounded growth of files like screenshots and log files.
+    """
+
+    # Debug artifacts
+    screenshots_keep_days: Optional[int] = 7
+    screenshots_keep_last: Optional[int] = 500
+    logs_keep_days: Optional[int] = 30
+    logs_keep_last: Optional[int] = None
+
+    # DB history (bookings are NOT pruned)
+    db_attempts_keep_days: Optional[int] = 180
+    db_quest_checks_keep_days: Optional[int] = 180
+
+    # Quest YAML archival (optional; these files are small, so disabled by default)
+    quests_completed_keep_days: Optional[int] = None
+    quests_expired_keep_days: Optional[int] = None
+
+    @classmethod
+    def from_raw(cls, raw: object) -> "RetentionConfig":
+        """Parse YAML `retention:` block into a normalized config."""
+        if raw is None:
+            return cls()
+        if not isinstance(raw, dict):
+            raise ValueError("retention must be a mapping (see config/global.yaml examples)")
+
+        def _coerce_int_or_none(name: str, value: object) -> Optional[int]:
+            if value is None:
+                return None
+            if isinstance(value, bool):
+                raise ValueError(f"retention.{name} must be an int or null, got bool")
+            if isinstance(value, int):
+                if value < 0:
+                    raise ValueError(f"retention.{name} must be >= 0 (or null), got {value}")
+                return value
+            raise ValueError(f"retention.{name} must be an int or null, got {value!r}")
+
+        screenshots = raw.get("screenshots", {})
+        logs = raw.get("logs", {})
+        db = raw.get("db", {})
+        quests = raw.get("quests", {})
+
+        if screenshots is None:
+            screenshots = {}
+        if logs is None:
+            logs = {}
+        if db is None:
+            db = {}
+        if quests is None:
+            quests = {}
+
+        if not isinstance(screenshots, dict):
+            raise ValueError("retention.screenshots must be a mapping")
+        if not isinstance(logs, dict):
+            raise ValueError("retention.logs must be a mapping")
+        if not isinstance(db, dict):
+            raise ValueError("retention.db must be a mapping")
+        if not isinstance(quests, dict):
+            raise ValueError("retention.quests must be a mapping")
+
+        return cls(
+            screenshots_keep_days=_coerce_int_or_none(
+                "screenshots.keep_days", screenshots.get("keep_days", cls.screenshots_keep_days)
+            ),
+            screenshots_keep_last=_coerce_int_or_none(
+                "screenshots.keep_last", screenshots.get("keep_last", cls.screenshots_keep_last)
+            ),
+            logs_keep_days=_coerce_int_or_none("logs.keep_days", logs.get("keep_days", cls.logs_keep_days)),
+            logs_keep_last=_coerce_int_or_none("logs.keep_last", logs.get("keep_last", cls.logs_keep_last)),
+            db_attempts_keep_days=_coerce_int_or_none(
+                "db.attempts_keep_days", db.get("attempts_keep_days", cls.db_attempts_keep_days)
+            ),
+            db_quest_checks_keep_days=_coerce_int_or_none(
+                "db.quest_checks_keep_days", db.get("quest_checks_keep_days", cls.db_quest_checks_keep_days)
+            ),
+            quests_completed_keep_days=_coerce_int_or_none(
+                "quests.completed_keep_days", quests.get("completed_keep_days", cls.quests_completed_keep_days)
+            ),
+            quests_expired_keep_days=_coerce_int_or_none(
+                "quests.expired_keep_days", quests.get("expired_keep_days", cls.quests_expired_keep_days)
+            ),
+        )
+
+
+@dataclass
 class AppConfig:
     restaurants: list[RestaurantConfig] = field(default_factory=list)
     email: EmailConfig = field(default_factory=EmailConfig)
     credentials: OpenTableCredentials = field(default_factory=OpenTableCredentials)
     blackouts: BlackoutConfig = field(default_factory=BlackoutConfig)
+    retention: RetentionConfig = field(default_factory=RetentionConfig)
     data_dir: Path = Path("data")
     log_dir: Path = Path("logs")
     session_dir: Path = Path("data/sessions")
@@ -236,6 +324,7 @@ def load_config(
 
     # Parse global blackouts (global.yaml)
     blackouts = BlackoutConfig.from_raw(raw_global.get("blackouts", []))
+    retention = RetentionConfig.from_raw(raw_global.get("retention"))
 
     # Parse restaurants (sniper.yaml)
     catalogs = load_catalogs()
@@ -293,6 +382,7 @@ def load_config(
         email=email,
         credentials=credentials,
         blackouts=blackouts,
+        retention=retention,
     )
 
     # ── Log loaded configuration summary ──────────────────────────────
@@ -343,5 +433,14 @@ def load_config(
         )
     else:
         logger.info("  Blackouts: none configured")
+
+    logger.info(
+        "  Retention: screenshots=%s days/%s files, logs=%s days, db(attempts=%s days, quest_checks=%s days)",
+        retention.screenshots_keep_days if retention.screenshots_keep_days is not None else "∞",
+        retention.screenshots_keep_last if retention.screenshots_keep_last is not None else "∞",
+        retention.logs_keep_days if retention.logs_keep_days is not None else "∞",
+        retention.db_attempts_keep_days if retention.db_attempts_keep_days is not None else "∞",
+        retention.db_quest_checks_keep_days if retention.db_quest_checks_keep_days is not None else "∞",
+    )
 
     return app
