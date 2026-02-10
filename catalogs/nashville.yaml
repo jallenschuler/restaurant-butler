@@ -36,3 +36,35 @@ restaurants:
   - id: "patterson-house"
     name: "The Patterson House"
     url: "https://www.opentable.com/r/the-patterson-house-nashville"
+
+  - id: "bad-idea"
+    name: "Bad Idea"
+    url: "https://www.opentable.com/r/bad-idea-wine-bar-nashville"
+
+  - id: "fancypants"
+    name: "Fancypants"
+    url: "https://www.opentable.com/r/fancypants-nashville"
+
+  - id: "folk"
+    name: "Folk"
+    url: "https://www.opentable.com/r/folk"
+
+  - id: "craigs"
+    name: "Craigs"
+    url: "https://www.opentable.com/r/craigs-nashville"
+
+  - id: "locust"
+    name: "Locust"
+    url: "https://www.opentable.com/r/locust-nashville"
+
+  - id: "peninsula"
+    name: "Peninsula"
+    url: "https://www.opentable.com/r/peninsula-nashville"
+
+  - id: "pelican-and-pig"
+    name: "Pelican and Pig"
+    url: "https://www.opentable.com/r/pelican-and-pig-nashville"
+
+  - id: "cafe-roze"
+    name: "Cafe Roze"
+    url: "https://www.opentable.com/r/cafe-roze-nashville"
