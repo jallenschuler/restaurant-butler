@@ -2028,13 +2028,54 @@ async def _handle_pre_completion_checkboxes(
             count = await loc.count()
             for i in range(count):
                 cb = loc.nth(i)
-                if await cb.is_visible() and not await cb.is_checked():
-                    await cb.click()
+                if await cb.is_checked():
+                    continue
+
+                try:
+                    await cb.scroll_into_view_if_needed()
+                except Exception:
+                    pass
+
+                if await cb.is_visible():
+                    await cb.click(timeout=3_000)
                     checked_count += 1
                     logger.info(
-                        "Checked terms/conditions checkbox: %s (instance %d)",
+                        "Checked terms/conditions checkbox: %s (instance %d, direct)",
                         sel, i + 1,
                     )
+                    continue
+
+                # Hidden input — try clicking the associated label[for].
+                cb_id = (await cb.get_attribute("id")) or ""
+                if cb_id:
+                    label_for = page.locator(f'label[for="{cb_id}"]')
+                    if await label_for.count() > 0 and await label_for.first.is_visible():
+                        await label_for.first.click(timeout=3_000)
+                        checked_count += 1
+                        logger.info(
+                            "Checked terms/conditions checkbox: %s (instance %d, label[for])",
+                            sel, i + 1,
+                        )
+                        continue
+
+                # Try clicking the nearest ancestor <label>.
+                ancestor_label = cb.locator("xpath=ancestor::label[1]")
+                if await ancestor_label.count() > 0 and await ancestor_label.first.is_visible():
+                    await ancestor_label.first.click(timeout=3_000)
+                    checked_count += 1
+                    logger.info(
+                        "Checked terms/conditions checkbox: %s (instance %d, ancestor label)",
+                        sel, i + 1,
+                    )
+                    continue
+
+                # Last resort: force-click the hidden input.
+                await cb.click(force=True, timeout=3_000)
+                checked_count += 1
+                logger.info(
+                    "Checked terms/conditions checkbox: %s (instance %d, force)",
+                    sel, i + 1,
+                )
         except Exception as e:
             logger.debug("Terms checkbox selector %s failed: %s", sel, e)
 
@@ -2054,13 +2095,51 @@ async def _handle_pre_completion_checkboxes(
             count = await loc.count()
             for i in range(count):
                 cb = loc.nth(i)
-                if await cb.is_visible() and not await cb.is_checked():
-                    await cb.click()
+                if await cb.is_checked():
+                    continue
+
+                try:
+                    await cb.scroll_into_view_if_needed()
+                except Exception:
+                    pass
+
+                if await cb.is_visible():
+                    await cb.click(timeout=3_000)
                     checked_count += 1
                     logger.info(
-                        "Checked add-card-to-account checkbox: %s (instance %d)",
+                        "Checked add-card-to-account checkbox: %s (instance %d, direct)",
                         sel, i + 1,
                     )
+                    continue
+
+                cb_id = (await cb.get_attribute("id")) or ""
+                if cb_id:
+                    label_for = page.locator(f'label[for="{cb_id}"]')
+                    if await label_for.count() > 0 and await label_for.first.is_visible():
+                        await label_for.first.click(timeout=3_000)
+                        checked_count += 1
+                        logger.info(
+                            "Checked add-card-to-account checkbox: %s (instance %d, label[for])",
+                            sel, i + 1,
+                        )
+                        continue
+
+                ancestor_label = cb.locator("xpath=ancestor::label[1]")
+                if await ancestor_label.count() > 0 and await ancestor_label.first.is_visible():
+                    await ancestor_label.first.click(timeout=3_000)
+                    checked_count += 1
+                    logger.info(
+                        "Checked add-card-to-account checkbox: %s (instance %d, ancestor label)",
+                        sel, i + 1,
+                    )
+                    continue
+
+                await cb.click(force=True, timeout=3_000)
+                checked_count += 1
+                logger.info(
+                    "Checked add-card-to-account checkbox: %s (instance %d, force)",
+                    sel, i + 1,
+                )
         except Exception as e:
             logger.debug("Add card checkbox selector %s failed: %s", sel, e)
 
