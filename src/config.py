@@ -37,6 +37,18 @@ def _normalize_time(t: str) -> str:
     raise ValueError(f"Unrecognised time format: {t!r}")
 
 
+def _parse_enabled_flag(value: object, *, context: str) -> bool:
+    """Parse an optional per-entry ``enabled`` flag.
+
+    Missing values default to ``True`` so existing configs keep working.
+    """
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    raise ValueError(f"{context}.enabled must be a boolean, got {value!r}")
+
+
 @dataclass
 class RestaurantConfig:
     name: str
@@ -329,10 +341,26 @@ def load_config(
     # Parse restaurants (sniper.yaml)
     catalogs = load_catalogs()
     restaurants = []
-    for r in raw_sniper.get("restaurants", []):
+    disabled_restaurants = 0
+    for idx, r in enumerate(raw_sniper.get("restaurants", [])):
         if not isinstance(r, dict):
             raise ValueError(f"Restaurant entry must be a mapping, got: {r!r}")
-        expanded = merge_restaurant_ref(r, catalogs)
+        enabled = _parse_enabled_flag(
+            r.get("enabled", True),
+            context=f"restaurants[{idx}]",
+        )
+        if not enabled:
+            disabled_restaurants += 1
+            logger.info(
+                "Skipping disabled snipe restaurant entry: %s",
+                r.get("ref") or r.get("name") or f"restaurants[{idx}]",
+            )
+            continue
+
+        expanded = merge_restaurant_ref(
+            {k: v for k, v in r.items() if k != "enabled"},
+            catalogs,
+        )
         restaurants.append(RestaurantConfig(**expanded))
 
     # Parse email config from YAML (global.yaml), then override with env vars
@@ -387,7 +415,11 @@ def load_config(
 
     # ── Log loaded configuration summary ──────────────────────────────
     logger.info("Configuration loaded from %s", loaded_from)
-    logger.info("  Restaurants: %d configured", len(restaurants))
+    logger.info(
+        "  Restaurants: %d enabled%s",
+        len(restaurants),
+        f", {disabled_restaurants} disabled" if disabled_restaurants else "",
+    )
     for r in restaurants:
         logger.info(
             "    • %s  advance=%dd  party=%d  times=%s  days=%s",

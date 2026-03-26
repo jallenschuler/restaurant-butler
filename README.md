@@ -54,6 +54,7 @@ description: "Dinner for 2, any evening next week"
 party_size: 2
 restaurants:
   - ref: "rolf-and-daughters"
+    enabled: true
     seating_preference: "Bar Seating"
   - ref: "urban-grub"
   - ref: "the-optimist"
@@ -70,6 +71,7 @@ notify: true
 ```yaml
 restaurants:
   - ref: "your-restaurant-id"
+    enabled: true
     advance_days: 42
     time_preferences: ["5:30 PM", "7:00 PM", "8:30 PM"]
     day_preferences: ["thursday", "friday", "saturday"]
@@ -133,6 +135,9 @@ OpenTable uses passwordless login via emailed one-time codes. The bot reads thes
 - Add quest YAML files under `quests/` (copy `quests/example-quest.yaml` as a starting point)
 
 Full quest YAML schema is documented in `quests/README.md`.
+
+Both quest files and individual snipe restaurant entries support an optional
+`enabled: false` flag so you can temporarily disable them without deleting them.
 
 ### 5. (Recommended) Configure retention
 
