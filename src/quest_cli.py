@@ -111,9 +111,11 @@ def quest_list(args: argparse.Namespace) -> None:
                 time_range = data.get("time_range", ["?", "?"])
                 poll = data.get("poll_interval_minutes", 30)
                 expires = data.get("expires", "never")
+                enabled = data.get("enabled", True)
 
                 print(f"  {f.stem}")
                 print(f"    Description : {desc}")
+                print(f"    Enabled     : {'yes' if enabled else 'no'}")
                 print(f"    Restaurants : {restaurants}")
                 print(f"    Dates       : {dates}")
                 print(f"    Time range  : {time_range[0]} – {time_range[1]}")

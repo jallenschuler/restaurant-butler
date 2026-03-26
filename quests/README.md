@@ -24,6 +24,7 @@ cp quests/example-quest.yaml quests/my-quest.yaml
 All fields below are supported by the current implementation in `src/quest.py`.
 
 - **`description`** *(string, required)*: Human-readable description shown in logs and notifications.
+- **`enabled`** *(bool, optional; default `true`)*: Set to `false` to temporarily disable a quest file without deleting it. Disabled quests are ignored by the daemon.
 - **`party_size`** *(int, optional; default `2`)*: Number of guests.
 - **`restaurants`** *(list, required)*: Preference-ordered list of restaurants to try.
   - You can specify each restaurant in **one of two ways**:
@@ -78,6 +79,12 @@ docker compose run --rm butler quest cancel <quest-name>
 ```
 
 Note: the `quest add` CLI currently expects **explicit dates**; date ranges are supported in YAML files directly.
+
+To temporarily pause a quest without deleting it, add:
+
+```yaml
+enabled: false
+```
 
 ## Global overrides that also apply to quests
 

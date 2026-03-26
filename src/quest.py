@@ -23,7 +23,7 @@ from typing import Optional
 
 import yaml
 
-from .config import _normalize_time
+from .config import _normalize_time, _parse_enabled_flag
 from .catalogs import load_catalogs, merge_restaurant_ref
 
 logger = logging.getLogger(__name__)
@@ -259,6 +259,14 @@ def discover_quests(quests_dir: Path = QUESTS_DIR) -> list[Quest]:
             logger.debug("Ignoring quest template file: %s", path)
             continue
         try:
+            with open(path) as f:
+                raw = yaml.safe_load(f) or {}
+            if isinstance(raw, dict) and not _parse_enabled_flag(
+                raw.get("enabled", True),
+                context=f"{path.name}",
+            ):
+                logger.info("Skipping disabled quest file: %s", path)
+                continue
             quests.append(load_quest_from_file(path))
         except Exception:
             logger.exception("Failed to load quest from %s — skipping", path)

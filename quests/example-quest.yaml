@@ -7,6 +7,7 @@
 # NOTE: Keep this block updated when new quest-configurable options are added.
 #
 # description: "FULL EXAMPLE — dinner at Rolf & Daughters or Urban Grub"
+# enabled: true
 # party_size: 2
 #
 # # Restaurants are checked in preference order (first = most preferred).
@@ -38,6 +39,7 @@
 # notify: true
 
 description: "EXAMPLE — Friday or Saturday dinner at a top Nashville spot"
+enabled: true
 party_size: 2
 
 # Restaurants are checked in preference order.
